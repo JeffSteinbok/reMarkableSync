@@ -142,16 +142,8 @@ jobs:
           pip install pkgconf pyinstaller
           pip install -r requirements.txt
 
-      - name: Build Windows executable
-        run: |
-          pyinstaller --clean release/reMarkableSync.spec
-
-      - name: Create Windows distribution package
-        run: |
-          mkdir reMarkableSync-Windows
-          xcopy /E /I dist\reMarkableSync reMarkableSync-Windows\reMarkableSync
-          copy README.md reMarkableSync-Windows\
-          powershell Compress-Archive -Path reMarkableSync-Windows -DestinationPath reMarkableSync-Windows.zip
+      - name: Build and verify Windows ZIP
+        uses: ./.github/actions/build-windows-zip
 
       - name: Install Inno Setup
         run: choco install innosetup --no-progress -y
