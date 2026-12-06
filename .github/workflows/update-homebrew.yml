@@ -38,6 +38,7 @@ jobs:
         shell: bash
         env:
           TAP_REPO: ${{ secrets.HOMEBREW_TAP_REPO }}
+          VERSION: ${{ steps.release.outputs.version }}
           HOMEBREW_NO_AUTO_UPDATE: "1"
         run: |
           formula="$TAP_REPO/remarkablesync"
@@ -48,10 +49,23 @@ jobs:
           install_log=$(mktemp)
           trap 'rm -f "$install_log"' EXIT
           if ! brew install --build-from-source "$formula" 2>&1 | tee "$install_log"; then
-            if grep -Fq "Failed to fix install linkage" "$install_log" &&
-               grep -Eq 'Failed changing dylib ID of .*/Cellar/remarkablesync/[^/]+/libexec/.*/site-packages/jiter/jiter\.[^/]+\.so$' "$install_log" &&
+            # Only allow extensions with a known dylib ID failure. The installed
+            # keg must still pass brew test, including code signature checks.
+            cellar=$(brew --cellar)
+            keg=$(printf '%s\n' "$cellar/remarkablesync/$VERSION" | sed 's/[][(){}.^$*+?|\]/\\&/g')
+            # Homebrew uses colored diagnostics and Actions escapes multiline
+            # annotations with %0A.
+            diagnostics=$(sed -E $'s/\033\\[[0-9;]*m//g' "$install_log")
+            error_prefix='(::error([[:space:]][^:]*)?::|Error: |##\[error\])'
+            extension='(bcrypt/_bcrypt\.[^/%]+|jiter/jiter\.[^/%]+)\.so'
+            dylib_error="^${error_prefix}?Failed changing dylib ID of $keg/libexec/lib/python3\.[0-9]+/site-packages/$extension(%0A|$)"
+            linkage_error="^${error_prefix}?Failed to fix install linkage(%0A|$)"
+            if grep -Eq "$linkage_error" <<< "$diagnostics" &&
+               grep -Eq "$dylib_error" <<< "$diagnostics" &&
+               ! { grep -E "^[[:space:]]*($error_prefix|Error:|Failed changing dylib ID of |Failed to fix install linkage)" <<< "$diagnostics" |
+                   grep -Ev "$dylib_error|$linkage_error"; } &&
                brew --prefix --installed "$formula" >/dev/null; then
-              echo "::warning::Homebrew reported the known jiter linkage failure after installing the keg. Running the required formula tests."
+              echo "::warning::Homebrew reported a known bcrypt or jiter linkage failure after installing the keg. Running the required formula tests."
             else
               exit 1
             fi
