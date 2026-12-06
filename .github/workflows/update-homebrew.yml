@@ -3,22 +3,43 @@ name: Update Homebrew Formula
 on:
   release:
     types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published release tag (e.g. v3.1.1)
+        required: true
+        type: string
 
 jobs:
   update-formula:
-    if: ${{ !github.event.release.prerelease }}
+    if: ${{ github.event_name == 'workflow_dispatch' || !github.event.release.prerelease }}
     runs-on: macos-latest
     steps:
-      - name: Checkout main repo
-        uses: actions/checkout@v5
-
       - name: Get release info
         id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MANUAL_TAG: ${{ inputs.tag }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
         run: |
-          VERSION="${{ github.event.release.tag_name }}"
-          VERSION_NO_V="${VERSION#v}"
-          echo "version=$VERSION_NO_V" >> $GITHUB_OUTPUT
-          echo "tag=$VERSION" >> $GITHUB_OUTPUT
+          tag="$RELEASE_TAG"
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            tag="$MANUAL_TAG"
+            if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "::error::Enter a release tag in the form vMAJOR.MINOR.PATCH (for example v3.1.1)."
+              exit 1
+            fi
+            if ! release=$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json tagName,isDraft,isPrerelease,publishedAt) ||
+               ! jq -e --arg tag "$tag" '.tagName == $tag and .isDraft == false and .isPrerelease == false and (.publishedAt != null and .publishedAt != "")' <<< "$release" >/dev/null; then
+              echo "::error::Could not verify $tag as a published, non-prerelease release."
+              exit 1
+            fi
+          fi
+          echo "version=${tag#v}" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout main repo
+        uses: actions/checkout@v5
 
       - name: Download release tarball and calculate SHA256
         id: sha256
@@ -38,6 +59,7 @@ jobs:
         shell: bash
         env:
           TAP_REPO: ${{ secrets.HOMEBREW_TAP_REPO }}
+          VERSION: ${{ steps.release.outputs.version }}
           HOMEBREW_NO_AUTO_UPDATE: "1"
         run: |
           formula="$TAP_REPO/remarkablesync"
@@ -48,10 +70,23 @@ jobs:
           install_log=$(mktemp)
           trap 'rm -f "$install_log"' EXIT
           if ! brew install --build-from-source "$formula" 2>&1 | tee "$install_log"; then
-            if grep -Fq "Failed to fix install linkage" "$install_log" &&
-               grep -Eq 'Failed changing dylib ID of .*/Cellar/remarkablesync/[^/]+/libexec/.*/site-packages/jiter/jiter\.[^/]+\.so$' "$install_log" &&
+            # Only allow extensions with a known dylib ID failure. The installed
+            # keg must still pass brew test, including code signature checks.
+            cellar=$(brew --cellar)
+            keg=$(printf '%s\n' "$cellar/remarkablesync/$VERSION" | sed 's/[][(){}.^$*+?|\]/\\&/g')
+            # Homebrew uses colored diagnostics and Actions escapes multiline
+            # annotations with %0A.
+            diagnostics=$(sed -E $'s/\033\\[[0-9;]*m//g' "$install_log")
+            error_prefix='(::error([[:space:]][^:]*)?::|Error: |##\[error\])'
+            extension='(bcrypt/_bcrypt\.[^/%]+|jiter/jiter\.[^/%]+)\.so'
+            dylib_error="^${error_prefix}?Failed changing dylib ID of $keg/libexec/lib/python3\.[0-9]+/site-packages/$extension(%0A|$)"
+            linkage_error="^${error_prefix}?Failed to fix install linkage(%0A|$)"
+            if grep -Eq "$linkage_error" <<< "$diagnostics" &&
+               grep -Eq "$dylib_error" <<< "$diagnostics" &&
+               ! { grep -E "^[[:space:]]*($error_prefix|Error:|Failed changing dylib ID of |Failed to fix install linkage)" <<< "$diagnostics" |
+                   grep -Ev "$dylib_error|$linkage_error"; } &&
                brew --prefix --installed "$formula" >/dev/null; then
-              echo "::warning::Homebrew reported the known jiter linkage failure after installing the keg. Running the required formula tests."
+              echo "::warning::Homebrew reported a known bcrypt or jiter linkage failure after installing the keg. Running the required formula tests."
             else
               exit 1
             fi
