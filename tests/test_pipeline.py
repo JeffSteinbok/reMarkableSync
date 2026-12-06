@@ -229,6 +229,25 @@ def test_watch_resumes_only_unfinished_pages_after_disconnect(tmp_path, monkeypa
     assert all(not entries for entries in json.loads(pending_path.read_text()).values())
 
 
+@pytest.mark.parametrize("force_flag", ["force_convert", "force_export"])
+def test_watch_rejects_forced_reprocessing_before_backup(tmp_path, force_flag):
+    from src.commands.pipeline import run_pipeline
+
+    with (
+        patch("src.config.load_config", return_value={"pdf_dir": str(tmp_path / "pdf")}),
+        patch("src.commands.pipeline.ReMarkableBackup") as backup,
+    ):
+        backup.return_value.run_backup.return_value = (True, set(), {})
+        with pytest.raises(
+            ValueError, match="Watch mode requires incremental conversion and export"
+        ):
+            run_pipeline(
+                tmp_path / "backup", tmp_path / "markdown", watch=True, **{force_flag: True}
+            )
+
+    backup.assert_not_called()
+
+
 class TestRunPipeline:
     """Test pipeline orchestration logic with all external calls mocked."""
 
