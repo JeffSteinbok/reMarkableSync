@@ -103,17 +103,48 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
 
-      - name: Commit version bump
+      - name: Commit version bump and push release tag
         run: |
+          tag="v${{ steps.calc_version.outputs.new_version }}"
+          branch=refs/heads/main
+          tag_ref="refs/tags/$tag"
+          fail_release() {
+            echo "::error::Cannot publish $tag to $branch. $1"
+            exit 1
+          }
+
+          if [[ "$GITHUB_REF" != "$branch" ]]; then
+            fail_release "Dispatch Create Release from main (received $GITHUB_REF)."
+          fi
+
+          tested_commit=$(git rev-parse HEAD)
           git add src/__version__.py
           git commit -m "Bump version to ${{ steps.calc_version.outputs.new_version }}"
-          git pull --rebase
-          git push
+          git tag -a "$tag" -m "Release $tag"
+          # Require main to still be the tested commit, including during the retry.
+          push_release() {
+            git push --atomic --force-with-lease="$branch:$tested_commit" origin "HEAD:$branch" "$tag_ref"
+          }
+          if push_release; then
+            exit 0
+          fi
 
-      - name: Create Git tag
-        run: |
-          git tag -a "v${{ steps.calc_version.outputs.new_version }}" -m "Release v${{ steps.calc_version.outputs.new_version }}"
-          git push origin "v${{ steps.calc_version.outputs.new_version }}"
+          git fetch --no-tags origin "$branch" || fail_release "Could not fetch the remote branch."
+          remote_branch=$(git rev-parse FETCH_HEAD)
+          remote_tag=$(git ls-remote --refs origin "$tag_ref") || fail_release "Could not inspect the remote tag."
+          if [[ -n "$remote_tag" ]]; then
+            git fetch --no-tags origin "$tag_ref" || fail_release "Could not fetch the remote tag."
+            if [[ "$remote_branch" == "$(git rev-parse HEAD)" && "$(git rev-parse FETCH_HEAD)" == "$(git rev-parse "$tag_ref")" ]]; then
+              exit 0
+            fi
+            fail_release "The remote tag already exists and the branch and tag do not match this release."
+          fi
+          if [[ "$remote_branch" != "$tested_commit" ]]; then
+            fail_release "The remote branch moved after the tested commit. Dispatch a new release from current main."
+          fi
+
+          sleep 5
+          push_release || fail_release "The atomic push failed again after one retry."
 
   # Build executables after version bump
   build-windows:
