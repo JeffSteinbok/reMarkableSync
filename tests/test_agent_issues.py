@@ -8,6 +8,8 @@ Covers:
 
 from unittest.mock import MagicMock, patch
 
+from src.backup import InMemoryCredentialStore
+
 # ---------------------------------------------------------------------------
 # Issue #19 – Progress bar initial description
 # ---------------------------------------------------------------------------
@@ -124,9 +126,9 @@ class TestConnectionFailureMessage:
 
         from src.backup.connection import ReMarkableConnection
 
-        conn = ReMarkableConnection(host="10.11.99.1")
-        # Give it a password so it doesn't prompt
-        conn.password = "test_password"
+        conn = ReMarkableConnection(
+            host="10.11.99.1", password="test_password", credential_store=InMemoryCredentialStore()
+        )
 
         with (
             patch("socket.socket") as mock_socket_class,
@@ -156,8 +158,9 @@ class TestConnectionFailureMessage:
 
         from src.backup.connection import ReMarkableConnection
 
-        conn = ReMarkableConnection(host="10.11.99.1")
-        conn.password = "test_password"
+        conn = ReMarkableConnection(
+            host="10.11.99.1", password="test_password", credential_store=InMemoryCredentialStore()
+        )
 
         with (
             patch("socket.socket") as mock_socket_class,
