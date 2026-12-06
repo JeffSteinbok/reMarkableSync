@@ -158,7 +158,7 @@ All commands read defaults from the saved config. CLI flags override config valu
 - `--cloud` — use the reMarkable Cloud API
 
 **Backup:**
-- `-p, --password` — SSH password (prompted if not saved)
+- `-p, --password` — SSH password (discouraged). Omit this option to use the system keyring or hidden password prompt.
 - `--skip-templates` — don't backup templates
 - `--force-backup` — re-download everything
 
@@ -170,13 +170,15 @@ All commands read defaults from the saved config. CLI flags override config valu
 
 **Markdown (md):**
 - `-V, --vault-dir PATH` — Markdown output directory
-- `--ai-provider` — `github` or `claude`
+- `--ai-provider` — `github`, `claude`, or `google`
 - `--ai-model` — override default model
 - `--ai-api-key` — API key (prefer keyring or env vars)
 - `--tags` — comma-separated frontmatter tags (default: `remarkable`)
 - `--no-images` — skip embedding page images
 - `--with-backup` / `--with-pdf` — include earlier pipeline stages
 - `--force-export` — re-export all notes
+
+When you run reMarkableSync without a subcommand and Markdown export is enabled, `reMarkable_AI_KEY` takes precedence over the saved key. If the environment variable is unset and Google is the configured provider, reMarkableSync reads the saved Google API key from the system keyring.
 
 **Watch:**
 - `-i, --interval N` — minutes between syncs (default: 30)
