@@ -166,7 +166,7 @@ jobs:
             }
 
             const missing = [];
-            if (missingLogs) missing.push('**Debug log** — run with `--log-level DEBUG` and paste the output. See [how to get debug logs](https://github.com/JeffSteinbok/reMarkableSync/blob/main/docs/debug-logs.md)');
+            if (missingLogs) missing.push('**Debug log** — run with `--log-level DBG`, redact passwords, API tokens, and private information, then paste the redacted output. See [how to get debug logs](https://github.com/JeffSteinbok/reMarkableSync/blob/main/docs/debug-logs.md)');
             if (missingDescription) missing.push('**Description** — describe what you expected vs. what actually happened');
             if (missingVersion) missing.push('**Version** — run `reMarkableSync --version` or `pip show remarkablesync`');
 

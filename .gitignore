@@ -21,6 +21,11 @@ wheels/
 *.egg
 MANIFEST
 
+# Test coverage
+/.coverage
+/.coverage.*
+/coverage.xml
+
 # Virtual environments
 venv/
 env/
