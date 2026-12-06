@@ -289,10 +289,10 @@ class MarkdownExporter:
     @staticmethod
     def _index_page_notes(
         notebook_dir: Path, notebook_id: str
-    ) -> Tuple[Dict[str, Dict[Path, int]], Dict[int, set[Path]]]:
+    ) -> Tuple[Dict[str, Dict[Path, int]], set[int]]:
         """Group generated notes by page ID and legacy notes by page number."""
         by_id = {}
-        by_number = {}
+        legacy_positions = set()
         for path in notebook_dir.glob("*.md"):
             if path.is_symlink() or not path.is_file():
                 continue
@@ -320,8 +320,8 @@ class MarkdownExporter:
             if page_id:
                 by_id.setdefault(page_id, {})[path] = page_num
             else:
-                by_number.setdefault(page_num, set()).add(path)
-        return by_id, by_number
+                legacy_positions.add(page_num)
+        return by_id, legacy_positions
 
     @staticmethod
     def _write_page_note(
@@ -352,7 +352,7 @@ class MarkdownExporter:
         for old_path in prior_paths - {path}:
             old_path.unlink(missing_ok=True)
 
-    def _move_page_note(self, source: Path, page_num: int) -> None:
+    def _move_page_note(self, source: Path, page_num: int, prior_paths: set[Path]) -> None:
         """Move a generated note to its new position without changing its body."""
         lines = source.read_bytes().splitlines(keepends=True)
         for index, line in enumerate(lines[1:], start=1):
@@ -363,7 +363,7 @@ class MarkdownExporter:
                 lines[index] = f"page: {page_num}".encode() + ending
                 _, separator, title = source.stem.partition(" - ")
                 stem = f"{page_num:03d}{separator}{title}"
-                self._write_page_note(source.parent, stem, b"".join(lines), {source})
+                self._write_page_note(source.parent, stem, b"".join(lines), prior_paths)
                 return
 
         raise OSError(f"Missing page metadata in {source}")
@@ -434,17 +434,7 @@ class MarkdownExporter:
             return None
 
         total_pages = len(page_pdfs) if page_pdfs else len(pages_to_process)
-        notes_by_id, legacy_notes = self._index_page_notes(notebook_dir, uuid)
-        # Position alone cannot identify a legacy note after an observed layout change.
-        if legacy_notes and page_pdfs:
-            previous_positions = set(legacy_notes)
-            for notes in notes_by_id.values():
-                previous_positions.update(notes.values())
-            if total_pages > max(previous_positions) or any(
-                page_id in notes_by_id and position not in notes_by_id[page_id].values()
-                for position, _, page_id in pages_to_process
-            ):
-                legacy_notes.clear()
+        notes_by_id, legacy_positions = self._index_page_notes(notebook_dir, uuid)
         failed_before = self.failed_pages
 
         with tempfile.TemporaryDirectory(prefix="rs_md_") as tmp_str:
@@ -457,12 +447,18 @@ class MarkdownExporter:
                     not force
                     and changed_page_ids is not None
                     and pg_pdf.stem not in changed_page_ids
+                    and (existing_notes or pg_idx in legacy_positions)
                 ):
-                    # Legacy notes lack enough information to identify a moved page.
-                    # Leave them in place until that page is explicitly exported.
-                    if existing_notes and pg_idx not in existing_notes.values():
+                    source = min(
+                        existing_notes,
+                        key=lambda path: (existing_notes[path] != pg_idx, path),
+                        default=None,
+                    )
+                    if source is not None and (
+                        existing_notes[source] != pg_idx or len(existing_notes) > 1
+                    ):
                         try:
-                            self._move_page_note(min(existing_notes), pg_idx)
+                            self._move_page_note(source, pg_idx, set(existing_notes))
                         except OSError as exc:
                             logging.error("Failed to move page %d of '%s': %s", pg_idx, name, exc)
                             self.failed_pages += 1
@@ -555,10 +551,9 @@ class MarkdownExporter:
                 if safe_title:
                     stem += f" - {safe_title}"
                 try:
-                    prior_paths = set(existing_notes)
-                    if not existing_notes:
-                        prior_paths.update(legacy_notes.get(pg_idx, set()))
-                    self._write_page_note(notebook_dir, stem, md_content.encode(), prior_paths)
+                    self._write_page_note(
+                        notebook_dir, stem, md_content.encode(), set(existing_notes)
+                    )
                 except OSError as exc:
                     logging.error("Failed to write page %d of '%s': %s", pg_idx, name, exc)
                     self.failed_pages += 1
@@ -690,15 +685,12 @@ class MarkdownExporter:
                         logging.info("MD: %s (page %d/%d) [cached]", _nb_name, pg_num, pg_total)
                     else:
                         _oc[0] += 1
-                        desc = f"OCR page {_oc[0]} of {_total_ocr} ({_nb_name} page {pg_num})"
+                        counter = str(_oc[0])
+                        if _oc[0] <= _total_ocr:
+                            counter += f" of {_total_ocr}"
+                        desc = f"OCR page {counter} ({_nb_name} page {pg_num})"
                         progress.update(task, advance=1, description=desc)
-                        logging.info(
-                            "MD: OCR page %d of %d (%s page %d)",
-                            _oc[0],
-                            _total_ocr,
-                            _nb_name,
-                            pg_num,
-                        )
+                        logging.info("MD: %s", desc)
 
                 nb_changed_pages = None
                 if updated_pages is not None:

@@ -264,6 +264,8 @@ tags:
 
 Page images are stored in a `_images/` subfolder next to the Markdown files.
 
+Exports from older versions are left in place. You can delete older duplicates by hand.
+
 ## Troubleshooting
 
 | Problem | Fix |
