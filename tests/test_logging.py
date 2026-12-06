@@ -180,3 +180,44 @@ def test_log_permissions_on_creation_and_after_rotation(monkeypatch, tmp_path):
 
     assert stat.S_IMODE(log_file.stat().st_mode) == 0o600
     assert stat.S_IMODE((log_dir / "remarkablesync.log.1").stat().st_mode) == 0o600
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX file permissions")
+def test_tightens_existing_log_permissions(tmp_path):
+    log_dir = tmp_path / "logs"
+    log_dir.mkdir()
+    log_dir.chmod(0o755)
+    logs = [log_dir / f"remarkablesync.log{suffix}" for suffix in ("", ".1", ".2", ".3")]
+    for log_file in logs:
+        log_file.write_text("Previous log entry\n", encoding="utf-8")
+        log_file.chmod(0o644)
+
+    setup_logging(log_dir=log_dir)
+
+    assert stat.S_IMODE(log_dir.stat().st_mode) == 0o700
+    for log_file in logs:
+        assert stat.S_IMODE(log_file.stat().st_mode) == 0o600
+        assert "Previous log entry" in log_file.read_text(encoding="utf-8")
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX file permissions")
+def test_logs_when_existing_permissions_cannot_be_changed(monkeypatch, tmp_path):
+    from pathlib import Path
+
+    log_dir = tmp_path / "logs"
+    log_dir.mkdir()
+    rotated_log = log_dir / "remarkablesync.log.1"
+    rotated_log.touch()
+    chmod = Path.chmod
+
+    def deny_directory_chmod(path, mode, **kwargs):
+        if path == log_dir:
+            raise PermissionError("Cannot change directory permissions")
+        chmod(path, mode, **kwargs)
+
+    monkeypatch.setattr(Path, "chmod", deny_directory_chmod)
+    setup_logging(log_dir=log_dir)
+    logging.info("Logging is available")
+
+    assert stat.S_IMODE(rotated_log.stat().st_mode) == 0o600
+    assert "Logging is available" in (log_dir / "remarkablesync.log").read_text(encoding="utf-8")

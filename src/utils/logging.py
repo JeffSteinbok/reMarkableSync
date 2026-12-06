@@ -39,6 +39,14 @@ class _PrivateRotatingFileHandler(RotatingFileHandler):
         )
 
 
+def _tighten_permissions(path: Path, mode: int) -> None:
+    try:
+        path.chmod(mode, follow_symlinks=False)
+    except (OSError, NotImplementedError):
+        # The path may be absent, inaccessible, or a symlink.
+        pass
+
+
 def _write_session_header(file_handler: RotatingFileHandler) -> None:
     """Write a session header to the log file for easy identification."""
     try:
@@ -184,6 +192,16 @@ def setup_logging(
     if log_dir:
         log_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
         log_file = log_dir / LOG_FILE_NAME
+        if os.name == "posix":
+            _tighten_permissions(log_dir, 0o700)
+            _tighten_permissions(log_file, 0o600)
+            try:
+                for rotated_log in log_dir.glob(f"{LOG_FILE_NAME}.*"):
+                    if rotated_log.suffix[1:].isdigit():
+                        _tighten_permissions(rotated_log, 0o600)
+            except OSError:
+                # Logging can continue if old files cannot be listed.
+                pass
         file_handler = _PrivateRotatingFileHandler(
             log_file,
             mode="a",
