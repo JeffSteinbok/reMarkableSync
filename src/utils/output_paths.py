@@ -80,7 +80,7 @@ class NotebookOutputPaths:
         self._reserved = {self._key(base) for base in self._bases.values()} | self._folders
 
         unassigned = []
-        moved = []
+        needs_reallocation = []
         stationary_bases = []
         for uuid, base in sorted(self._bases.items()):
             old = self._previous.get(uuid)
@@ -91,9 +91,14 @@ class NotebookOutputPaths:
                 previous_output = self._root / self._destination(old)
                 if previous_output.exists() or previous_output.is_symlink():
                     self._claimed.add(self._key(old))
-                moved.append((uuid, base.with_name(old.name)))
+                needs_reallocation.append((uuid, base.with_name(old.name)))
             else:
-                self._assign(uuid, base.with_name(old.name))
+                saved_stem = base.with_name(old.name)
+                # A saved spelling can now alias another owner's destination.
+                if self._key(saved_stem) in self._claimed:
+                    needs_reallocation.append((uuid, saved_stem))
+                else:
+                    self._assign(uuid, saved_stem)
                 stationary_bases.append(base)
 
         # A known notebook keeps its path when a new duplicate appears. With
@@ -113,9 +118,8 @@ class NotebookOutputPaths:
                 base = self._suffixed(base, uuid)
             self._assign(uuid, base)
 
-        # Residents have priority. Leave any existing files in the new folder
-        # alone when there is no record that the moved notebook owns them.
-        for uuid, base in moved:
+        # Keep established claims and avoid existing files when reallocating.
+        for uuid, base in needs_reallocation:
             if self._unavailable(base, self._folders if self._pdf else set()):
                 base = self._suffixed(self._bases[uuid], uuid)
             self._assign(uuid, base)

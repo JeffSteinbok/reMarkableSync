@@ -9,6 +9,7 @@ from PyPDF2 import PdfReader, PdfWriter
 
 from src.commands.pipeline import run_pipeline
 from src.rm_pdf_converter import run_conversion
+from src.utils.output_paths import NotebookOutputPaths
 
 
 def _metadata(
@@ -282,6 +283,39 @@ def test_names_follow_output_filesystem_equivalence(tmp_path, monkeypatch, names
         leaf = f"{name} ({suffix})" if aliases else name
         assert PdfReader(str(pdf_dir / "Work" / f"{leaf}.pdf")).pages[0].mediabox.width == width
         assert (md_dir / "Work" / leaf).is_dir()
+
+
+@pytest.mark.parametrize("pdf", [True, False], ids=["pdf", "markdown"])
+@pytest.mark.parametrize(
+    ("names", "aliases"),
+    [(("Notes", "notes"), (True, False)), (("Café", "Cafe\u0301"), (False, True))],
+    ids=["case", "unicode"],
+)
+def test_saved_destinations_are_rechecked_for_filesystem_aliases(
+    tmp_path, monkeypatch, pdf, names, aliases
+):
+    backup = tmp_path / "backup"
+    output = tmp_path / "output"
+    first, second = "aaaaaaaa-first", "bbbbbbbb-second"
+    inventory = [
+        {"uuid": first, "name": names[0], "folder_path": "Work"},
+        {"uuid": second, "name": names[1], "folder_path": "Work"},
+    ]
+    probe = Mock(return_value=(False, False))
+    monkeypatch.setattr("src.utils.output_paths._filesystem_aliases", probe)
+    original = NotebookOutputPaths(backup, output, inventory, pdf=pdf)
+    original.save([first, second])
+    assert original[second] == Path("Work") / names[1]
+
+    probe.return_value = aliases
+    reloaded = NotebookOutputPaths(backup, output, inventory[::-1], pdf=pdf)
+    assert reloaded[first] == original[first]
+    assert reloaded[second] == Path("Work") / f"{names[1]} (bbbbbbbb)"
+    reloaded.save([second])
+
+    retried = NotebookOutputPaths(backup, output, inventory, pdf=pdf)
+    assert retried[first] == reloaded[first]
+    assert retried[second] == reloaded[second]
 
 
 def test_empty_inventory_leaves_path_assignments_intact(tmp_path, monkeypatch):
