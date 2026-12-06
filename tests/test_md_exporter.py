@@ -42,6 +42,83 @@ def test_forced_export_counts_all_pages_in_ocr_progress(tmp_path, caplog):
     assert "OCR page 1 of 1" in caplog.text
 
 
+def test_reexport_replaces_previous_title_and_preserves_unrelated_notes(tmp_path):
+    pdf = tmp_path / "page-a.pdf"
+    _write_dummy_pdf(pdf)
+    notebook = _make_notebook("Note", "notebook-a")
+    ocr = MagicMock()
+    ocr.pdf_to_images.return_value = [tmp_path / "image.png"]
+    ocr.ai_provider.cleanup_text.side_effect = ["# Title v1", "# Title v2"]
+    exporter = MarkdownExporter(tmp_path / "out", tmp_path, ocr_engine=ocr, embed_images=False)
+
+    folder = exporter.export_notebook(notebook, pdf, page_pdfs=[pdf])
+    unrelated = folder / "001 - My notes.md"
+    unrelated.write_text("My notes", encoding="utf-8")
+    exporter.export_notebook(notebook, pdf, force=True, page_pdfs=[pdf])
+
+    assert {path.name for path in folder.glob("*.md")} == {"001 - Title v2.md", unrelated.name}
+    assert unrelated.read_text(encoding="utf-8") == "My notes"
+
+
+def test_reorder_reexports_unchanged_pages_without_duplicates(tmp_path):
+    first = tmp_path / "page-a.pdf"
+    second = tmp_path / "page-b.pdf"
+    for pdf in (first, second):
+        _write_dummy_pdf(pdf)
+    notebook = _make_notebook("Note", "notebook-a")
+    ocr = MagicMock()
+    ocr.pdf_to_images.return_value = [tmp_path / "image.png"]
+    ocr.ai_provider.cleanup_text.side_effect = [
+        "# Same title\nFirst body",
+        "# Same title\nSecond body",
+        "# Same title\nSecond body",
+        "# Same title\nFirst body",
+    ]
+    exporter = MarkdownExporter(tmp_path / "out", tmp_path, ocr_engine=ocr, embed_images=False)
+
+    folder = exporter.export_notebook(notebook, first, page_pdfs=[first, second])
+    exporter.export_notebook(notebook, first, page_pdfs=[second, first], changed_page_ids=set())
+
+    by_position = {path.name[:3]: path.read_text(encoding="utf-8") for path in folder.glob("*.md")}
+    assert len(list(folder.glob("*.md"))) == 2
+    assert "Second body" in by_position["001"]
+    assert "First body" in by_position["002"]
+
+
+def test_incremental_export_replaces_legacy_notes_at_the_same_position(tmp_path):
+    pdf = tmp_path / "page-a.pdf"
+    _write_dummy_pdf(pdf)
+    notebook = _make_notebook("Note", "notebook-a")
+    exporter = MarkdownExporter(tmp_path / "out", tmp_path, embed_images=False)
+    folder = exporter.export_notebook(notebook, pdf)
+    legacy = folder / "001 - Old title.md"
+    (folder / "001.md").rename(legacy)
+
+    exporter.export_notebook(notebook, pdf, page_pdfs=[pdf], changed_page_ids=set())
+
+    assert sorted(path.name for path in folder.glob("*.md")) == ["001.md"]
+    assert "remarkable_page_id: page-a" in (folder / "001.md").read_text(encoding="utf-8")
+
+
+def test_filtered_export_preserves_the_page_position(tmp_path):
+    first = tmp_path / "page-a.pdf"
+    second = tmp_path / "page-b.pdf"
+    for pdf in (first, second):
+        _write_dummy_pdf(pdf)
+    notebook = _make_notebook("Note", "notebook-a")
+    exporter = MarkdownExporter(tmp_path / "out", tmp_path, embed_images=False)
+    folder = exporter.export_notebook(notebook, first, page_pdfs=[first, second])
+
+    exported, skipped, _ = exporter.export_all(
+        [notebook], tmp_path, converted_pages={"notebook-a": [first, second]}, page_filter=2
+    )
+
+    assert (exported, skipped) == (1, 0)
+    assert sorted(path.name for path in folder.glob("*.md")) == ["001.md", "002.md"]
+    assert "remarkable_page_id: page-a" in (folder / "001.md").read_text(encoding="utf-8")
+    assert "remarkable_page_id: page-b" in (folder / "002.md").read_text(encoding="utf-8")
+
+
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
