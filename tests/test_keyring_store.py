@@ -2,7 +2,26 @@
 
 from unittest.mock import patch
 
+import pytest
+from keyring import core
+
 from src import keyring_store
+
+
+@pytest.mark.parametrize(
+    ("operation", "args"),
+    [
+        (core.get_credential, ("test-service", None)),
+        (core.get_password, ("test-service", "test-user")),
+        (core.set_password, ("test-service", "test-user", "test-password")),
+        (core.delete_password, ("test-service", "test-user")),
+    ],
+)
+def test_pytest_blocks_system_keyring_access(operation, args):
+    # Prevent backend discovery even if the suite's guard is accidentally removed.
+    with patch.object(core, "init_backend", side_effect=AssertionError("Keyring discovery")):
+        with pytest.raises(pytest.fail.Exception, match="Unexpected keyring access"):
+            operation(*args)
 
 
 class TestKeyringUnavailable:
