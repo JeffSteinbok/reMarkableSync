@@ -268,6 +268,8 @@ Notebooks whose names resolve to the same path now get separate PDF and Markdown
 outputs. Older shared PDFs and Markdown folders stay in place so you can review
 and clean them up manually.
 
+Exports from older versions are left in place. You can delete older duplicates by hand.
+
 ## Troubleshooting
 
 | Problem | Fix |
