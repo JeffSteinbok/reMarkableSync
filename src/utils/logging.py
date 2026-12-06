@@ -10,6 +10,8 @@ from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from typing import Optional
 
+import click
+
 # Log rotation settings
 MAX_LOG_SIZE_BYTES = 5 * 1024 * 1024  # 5 MB per file
 MAX_LOG_BACKUP_COUNT = 3  # Keep 3 rotated files (total 4 including current)
@@ -21,6 +23,22 @@ _NONE_LEVEL = logging.CRITICAL + 10
 LOG_FILE_NAME = "remarkablesync.log"
 
 
+class _PrivateRotatingFileHandler(RotatingFileHandler):
+    """Restrict file permissions on both initial open and rollover."""
+
+    def _open(self):
+        if os.name != "posix":
+            return super()._open()
+
+        return open(
+            self.baseFilename,
+            self.mode,
+            encoding=self.encoding,
+            errors=self.errors,
+            opener=lambda path, flags: os.open(path, flags, 0o600),
+        )
+
+
 def _write_session_header(file_handler: RotatingFileHandler) -> None:
     """Write a session header to the log file for easy identification."""
     try:
@@ -28,8 +46,9 @@ def _write_session_header(file_handler: RotatingFileHandler) -> None:
     except ImportError:
         __version__ = "unknown"
 
-    # Get command line
-    cmd = " ".join(sys.argv)
+    # Use the registered command name without logging argument values.
+    context = click.get_current_context(silent=True)
+    command = context.command.name if context else None
 
     # Build header
     separator = "=" * 70
@@ -39,13 +58,18 @@ def _write_session_header(file_handler: RotatingFileHandler) -> None:
         separator,
         f"SESSION START: {timestamp}",
         separator,
-        f"Command: {cmd}",
-        f"Version: RemarkableSync v{__version__}",
-        f"Python: {platform.python_version()}",
-        f"Platform: {platform.system()} {platform.release()}",
-        separator,
-        "",
     ]
+    if command:
+        lines.append(f"Command: {command}")
+    lines.extend(
+        [
+            f"Version: RemarkableSync v{__version__}",
+            f"Python: {platform.python_version()}",
+            f"Platform: {platform.system()} {platform.release()}",
+            separator,
+            "",
+        ]
+    )
 
     # Write directly to file handler
     for line in lines:
@@ -158,9 +182,9 @@ def setup_logging(
 
     # --- File handler with rotation (always DEBUG) ---
     if log_dir:
-        log_dir.mkdir(parents=True, exist_ok=True)
+        log_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
         log_file = log_dir / LOG_FILE_NAME
-        file_handler = RotatingFileHandler(
+        file_handler = _PrivateRotatingFileHandler(
             log_file,
             mode="a",
             maxBytes=MAX_LOG_SIZE_BYTES,

@@ -200,7 +200,12 @@ def cli(ctx, log_level):
     default=Path("./remarkable_backup"),
     help="Directory to store backup files",
 )
-@click.option("--password", "-p", type=str, help="reMarkable SSH password")
+@click.option(
+    "--password",
+    "-p",
+    type=str,
+    help="Discouraged. Omit this option to use the system keyring or hidden password prompt.",
+)
 @add_log_level_option
 @click.option("--skip-templates", is_flag=True, help="Skip backing up template files")
 @click.option("--force", "-f", is_flag=True, help="Force backup all files (ignore sync status)")
@@ -293,7 +298,12 @@ def pdf(
     default=Path("./remarkable_backup"),
     help="Directory to store backup files",
 )
-@click.option("--password", "-p", type=str, help="reMarkable SSH password")
+@click.option(
+    "--password",
+    "-p",
+    type=str,
+    help="Discouraged. Omit this option to use the system keyring or hidden password prompt.",
+)
 @add_log_level_option
 @click.option("--skip-templates", is_flag=True, help="Skip backing up template files")
 @click.option("--force-backup", is_flag=True, help="Force backup all files")
@@ -358,7 +368,12 @@ def sync(
     default=None,
     help="Markdown output directory (default: from config)",
 )
-@click.option("--password", "-p", type=str, help="reMarkable SSH password")
+@click.option(
+    "--password",
+    "-p",
+    type=str,
+    help="Discouraged. Omit this option to use the system keyring or hidden password prompt.",
+)
 @add_log_level_option
 @click.option("--with-backup", is_flag=True, help="Also run tablet backup before export")
 @click.option("--with-pdf", is_flag=True, help="Also run PDF conversion before export")
@@ -1173,14 +1188,6 @@ def main():
             ai_provider = cfg.get("ai_provider", "github")
             if ai_provider:
                 extra_args.extend(["--ai-provider", ai_provider])
-            from src.keyring_store import KEY_CLAUDE_API_KEY, KEY_GITHUB_TOKEN, get_secret
-
-            if ai_provider == "claude":
-                ai_token = get_secret(KEY_CLAUDE_API_KEY)
-            else:
-                ai_token = get_secret(KEY_GITHUB_TOKEN)
-            if ai_token:
-                extra_args.extend(["--ai-api-key", ai_token])
 
             sys.argv[1:1] = ["md", "--with-backup", "--with-pdf"] + extra_args
         else:

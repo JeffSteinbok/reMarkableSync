@@ -32,10 +32,10 @@ On Linux, `XDG_STATE_HOME` overrides `~/.local/state`. The CLI header and the tr
 
 ## Attaching to a Bug Report
 
-1. Copy the console output or open the `remarkablesync.log` file
-2. Paste it into the **Debug Log** field in the bug report template
-3. For long logs, attach the file directly to the GitHub issue
+1. Copy the console output or open the `remarkablesync.log` file.
+2. Review the output and redact passwords, API tokens, and any private file paths or notebook names.
+3. Paste the redacted excerpt into the **Debug Log** field. For longer logs, attach a redacted copy to the GitHub issue.
 
 ## Sensitive Information
 
-The DEBUG log may contain file paths and notebook names from your reMarkable tablet. It does **not** log passwords or API tokens. Review the log before posting if you're concerned about privacy.
+Current session headers record the command name and omit all arguments. Older logs, including rotated files such as `remarkablesync.log.1`, may contain passwords or API tokens. Delete logs created by older versions. If you shared an older log, remove the shared copy where possible and change any exposed passwords or revoke and replace exposed tokens.
