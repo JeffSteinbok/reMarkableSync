@@ -223,32 +223,37 @@ def test_renamed_notebook_exports_missing_notes_after_metadata_only_update(tmp_p
     assert ocr.ai_provider.transcribe_handwriting.call_count == 2
 
 
-def test_id_tagged_duplicate_is_removed_only_after_successful_replacement(tmp_path):
-    pdf = tmp_path / "page-a.pdf"
-    _write_dummy_pdf(pdf)
+@pytest.mark.parametrize("reordered", [False, True], ids=["unchanged", "reordered"])
+def test_unchanged_page_preserves_user_copy_and_moves_expected_note(tmp_path, reordered):
+    first, second = [tmp_path / f"page-{letter}.pdf" for letter in "ab"]
+    for pdf in (first, second):
+        _write_dummy_pdf(pdf)
     notebook = _make_notebook("Note", "notebook-a")
     ocr = MagicMock()
     ocr.pdf_to_images.return_value = [tmp_path / "image.png"]
-    ocr.ai_provider.cleanup_text.return_value = "# Original"
+    ocr.ai_provider.cleanup_text.side_effect = ["# T1", "# T2"]
     exporter = MarkdownExporter(tmp_path / "out", tmp_path, ocr_engine=ocr, embed_images=False)
-    folder = exporter.export_notebook(notebook, pdf, page_pdfs=[pdf])
-    original = folder / "001 - Original.md"
-    stale = folder / "001 - Stale.md"
+    folder = exporter.export_notebook(notebook, first, page_pdfs=[first, second])
+    original = folder / "001 - T1.md"
+    user_copy = folder / "001 - T1 1.md"
     content = original.read_bytes()
-    stale.write_bytes(content)
+    edited_copy = content + b"Extra edits in Obsidian\n"
+    user_copy.write_bytes(edited_copy)
     ocr.reset_mock()
 
-    with patch.object(Path, "replace", side_effect=OSError("replace failed")):
-        assert (
-            exporter.export_notebook(notebook, pdf, page_pdfs=[pdf], changed_page_ids=set()) is None
-        )
-
-    assert original.read_bytes() == stale.read_bytes() == content
+    pages = [second, first] if reordered else [first, second]
     assert (
-        exporter.export_notebook(notebook, pdf, page_pdfs=[pdf], changed_page_ids=set()) == folder
+        exporter.export_notebook(notebook, first, page_pdfs=pages, changed_page_ids=set()) == folder
     )
-    assert list(folder.glob("*.md")) == [original]
-    assert original.read_bytes() == content
+
+    assert user_copy.read_bytes() == edited_copy
+    if reordered:
+        assert not original.exists()
+        assert (folder / "002 - T1.md").read_bytes() == content.replace(
+            b"\npage: 1\n", b"\npage: 2\n"
+        )
+    else:
+        assert original.read_bytes() == content
     ocr.ai_provider.transcribe_handwriting.assert_not_called()
 
 

@@ -289,7 +289,7 @@ class MarkdownExporter:
     @staticmethod
     def _index_page_notes(
         notebook_dir: Path, notebook_id: str
-    ) -> Tuple[Dict[str, Dict[Path, int]], set[int]]:
+    ) -> Tuple[Dict[str, Dict[Path, Tuple[int, bool]]], set[int]]:
         """Group generated notes by page ID and legacy notes by page number."""
         by_id = {}
         legacy_positions = set()
@@ -318,7 +318,12 @@ class MarkdownExporter:
                 continue
             page_id = fields.get("remarkable_page_id")
             if page_id:
-                by_id.setdefault(page_id, {})[path] = page_num
+                title = sanitize_name(fields.get("title", "").removeprefix('"').removesuffix('"'))
+                expected_stem = f"{prefix} - {title}" if title else prefix
+                matches_stem = path.stem == expected_stem or (
+                    title == f"Page {page_num}" and path.stem == prefix
+                )
+                by_id.setdefault(page_id, {})[path] = (page_num, matches_stem)
             else:
                 legacy_positions.add(page_num)
         return by_id, legacy_positions
@@ -352,7 +357,7 @@ class MarkdownExporter:
         for old_path in prior_paths - {path}:
             old_path.unlink(missing_ok=True)
 
-    def _move_page_note(self, source: Path, page_num: int, prior_paths: set[Path]) -> None:
+    def _move_page_note(self, source: Path, page_num: int) -> None:
         """Move a generated note to its new position without changing its body."""
         lines = source.read_bytes().splitlines(keepends=True)
         for index, line in enumerate(lines[1:], start=1):
@@ -363,7 +368,7 @@ class MarkdownExporter:
                 lines[index] = f"page: {page_num}".encode() + ending
                 _, separator, title = source.stem.partition(" - ")
                 stem = f"{page_num:03d}{separator}{title}"
-                self._write_page_note(source.parent, stem, b"".join(lines), prior_paths)
+                self._write_page_note(source.parent, stem, b"".join(lines), {source})
                 return
 
         raise OSError(f"Missing page metadata in {source}")
@@ -451,14 +456,16 @@ class MarkdownExporter:
                 ):
                     source = min(
                         existing_notes,
-                        key=lambda path: (existing_notes[path] != pg_idx, path),
+                        key=lambda path: (
+                            existing_notes[path][0] != pg_idx,
+                            not existing_notes[path][1],
+                            path,
+                        ),
                         default=None,
                     )
-                    if source is not None and (
-                        existing_notes[source] != pg_idx or len(existing_notes) > 1
-                    ):
+                    if source is not None and existing_notes[source][0] != pg_idx:
                         try:
-                            self._move_page_note(source, pg_idx, set(existing_notes))
+                            self._move_page_note(source, pg_idx)
                         except OSError as exc:
                             logging.error("Failed to move page %d of '%s': %s", pg_idx, name, exc)
                             self.failed_pages += 1
