@@ -65,7 +65,20 @@ def setup_logging(verbose: bool = False):
     logging.getLogger("reportlab").setLevel(logging.WARNING)
 
 
-def find_notebooks(backup_dir: Path) -> List[Dict]:
+class NotebookInventory(list[Dict]):
+    """Discovered items and ownership information from the metadata scan."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.document_uuids: set[str] = set()
+        self.complete = False
+
+    @property
+    def live_uuids(self) -> set[str] | None:
+        return self.document_uuids if self.complete else None
+
+
+def find_notebooks(backup_dir: Path) -> NotebookInventory:
     """Find and parse notebook metadata from backup directory.
 
     Scans the backup directory for .metadata files and analyzes associated
@@ -92,20 +105,29 @@ def find_notebooks(backup_dir: Path) -> List[Dict]:
         - v5_files, v6_files, v4_files, v3_files: Files categorized by version
         - pdf_files: Any existing PDF files in the notebook directory
     """
-    notebooks: List[Dict] = []
+    notebooks = NotebookInventory()
     files_dir = backup_dir / "Notebooks"
 
     if not files_dir.exists():
         logging.error(f"Backup files directory not found: {files_dir}")
-        return []
+        return notebooks
 
-    for metadata_file in files_dir.glob("*.metadata"):
+    try:
+        metadata_files = [path for path in files_dir.iterdir() if path.suffix == ".metadata"]
+    except OSError as exc:
+        logging.warning("Failed to read notebook inventory: %s", exc)
+        return notebooks
+
+    notebooks.complete = bool(metadata_files)
+    for metadata_file in metadata_files:
         try:
             with open(metadata_file, "r", encoding="utf-8") as f:
                 metadata = json.load(f)
 
             uuid = metadata_file.stem
             notebook_type = metadata.get("type", "unknown")
+            if notebook_type == "DocumentType":
+                notebooks.document_uuids.add(uuid)
 
             if notebook_type in ["CollectionType", "DocumentType"]:
                 notebook_info: Dict = {
@@ -157,6 +179,7 @@ def find_notebooks(backup_dir: Path) -> List[Dict]:
                     notebooks.append(notebook_info)
 
         except Exception as e:  # noqa: BLE001
+            notebooks.complete = False
             logging.warning(f"Failed to parse {metadata_file}: {e}")
 
     return notebooks
@@ -509,6 +532,7 @@ def convert_notebook(
     rendered_page_ids: Optional[set[str]] = None,
     on_page_rendered: Optional[Callable[[str], None]] = None,
     merge_baseline: Optional[Callable[[str], str]] = None,
+    output_stem: Optional[Path] = None,
 ) -> Dict:
     """Convert a notebook using appropriate tools for each file type.
 
@@ -529,11 +553,15 @@ def convert_notebook(
             *cached* is True when the page was served from cache.
         registry: Optional :class:`~src.utils.name_registry.NameRegistry`
             for stable, deduplicated output path names.
+        output_stem: Preallocated relative output path without the PDF extension.
     """
     # Build output directory using registry if available, else plain sanitize
     hierarchy = notebook.get("folder_hierarchy", [])
     output_notebook_dir = output_dir
-    if registry:
+    if output_stem is not None:
+        output_notebook_dir = output_dir / output_stem.parent
+        safe_name = output_stem.name
+    elif registry:
         for i, (folder_name, folder_uuid) in enumerate(hierarchy):
             parent_uuid = hierarchy[i - 1][1] if i > 0 else ""
             output_notebook_dir = output_notebook_dir / registry.get_or_assign(

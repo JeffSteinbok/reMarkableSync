@@ -172,7 +172,8 @@ def run_pipeline(
             print("      No notebooks found in backup directory. Continuing to post-sync step.")
 
         org = organize_notebooks_by_structure(all_items, backup_dir)
-        notebooks = org["documents_to_convert"]
+        inventory = org["documents_to_convert"]
+        notebooks = inventory
 
         # Filter by selected folders from config
         if folder_filter:
@@ -195,7 +196,7 @@ def run_pipeline(
             if not notebooks:
                 print(f"  Notebook not found: {notebook_filter}")
 
-        return notebooks
+        return notebooks, inventory, getattr(all_items, "live_uuids", None)
 
     # ------------------------------------------------------------------
     # Stage 2: PDF conversion
@@ -203,7 +204,7 @@ def run_pipeline(
     converted_pages: Optional[Dict[str, List[Path]]] = None  # None = run on all
 
     if pending is not None and (pending.pdf or pending.markdown):
-        notebooks = discover_notebooks()
+        notebooks, inventory, live_uuids = discover_notebooks()
         pending.retain_notebooks({nb["uuid"] for nb in notebooks})
         pending.restore_missing_pages(backup_dir / "PagePDFs")
     conversion_ok = True
@@ -306,7 +307,7 @@ def run_pipeline(
     )
 
     if pending is None:
-        notebooks = discover_notebooks()
+        notebooks, inventory, live_uuids = discover_notebooks()
         if notebook_filter and not notebooks:
             return 1
 
@@ -331,12 +332,14 @@ def run_pipeline(
     elif not force_export and updated_uuids is not None and not skip_backup:
         notebooks = [n for n in notebooks if n["uuid"] in updated_uuids]
 
+    exported, skipped, exported_dirs = 0, 0, []
     if not notebooks:
         print("  No notebooks to export — skipping")
-        exported, skipped, exported_dirs = 0, 0, []
-    else:
+    if notebooks or live_uuids is not None:
         exported, skipped, exported_dirs = exporter.export_all(
             notebooks=notebooks,
+            inventory=inventory,
+            live_uuids=live_uuids,
             pdf_output_dir=pdf_output_dir,
             force=force_export,
             converted_pages=export_page_pdfs,
@@ -345,6 +348,7 @@ def run_pipeline(
             updated_pages=None if skip_backup and pending is None else updated_pages,
             **export_callbacks,
         )
+    if notebooks:
         write_manifest(backup_dir.parent / "updated_md.txt", sorted(exported_dirs), "updated_md")
         if exporter.failed_pages:
             logging.error("Markdown export failed for %d page(s)", exporter.failed_pages)
