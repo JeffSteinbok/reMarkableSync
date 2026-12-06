@@ -4,6 +4,8 @@ The pipeline function uses late (local) imports inside run_pipeline, so we
 patch at the source module level rather than at pipeline module level.
 """
 
+import json
+from collections import Counter
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -67,12 +69,164 @@ def test_watch_retries_failed_export_and_passes_pdf_folder(monkeypatch, tmp_path
     result = CliRunner().invoke(entry.cli, ["watch", "--foreground"])
 
     assert result.exit_code == 0, result.output
-    assert [call.kwargs["force_export"] for call in pipeline.call_args_list] == [False, True, False]
-    assert [call.kwargs["force_convert"] for call in pipeline.call_args_list] == [
-        False,
-        True,
-        False,
+    assert all(not call.kwargs.get("force_export") for call in pipeline.call_args_list)
+    assert all(not call.kwargs.get("force_convert") for call in pipeline.call_args_list)
+    assert all(call.kwargs["watch"] for call in pipeline.call_args_list)
+
+
+def test_watch_resumes_only_unfinished_pages_after_disconnect(tmp_path, monkeypatch):
+    from click.testing import CliRunner
+    from PyPDF2 import PdfWriter
+
+    import reMarkableSync as entry
+    from src.ai.base_provider import AIRateLimitError
+    from src.backup import InMemoryCredentialStore, ReMarkableBackup
+    from src.backup.connection import ReMarkableConnection
+    from src.commands.pending_watch import PendingWatch
+    from src.commands.pipeline import run_pipeline
+    from tests.mock_connection import MockConnection
+
+    tablet = tmp_path / "tablet"
+    xochitl = tablet / "xochitl"
+    xochitl.mkdir(parents=True)
+    backup_dir = tmp_path / "backup"
+    output_dir = tmp_path / "markdown"
+    pdf_dir = tmp_path / "pdf"
+    folder = "00000000-0000-0000-0000-000000000001"
+    work = "00000000-0000-0000-0000-000000000002"
+    done = "00000000-0000-0000-0000-000000000003"
+    (xochitl / f"{folder}.metadata").write_text(
+        json.dumps({"type": "CollectionType", "visibleName": "Folder"}), encoding="utf-8"
+    )
+
+    def add_notebook(uuid, name, pages):
+        (xochitl / f"{uuid}.metadata").write_text(
+            json.dumps({"type": "DocumentType", "visibleName": name, "parent": folder}),
+            encoding="utf-8",
+        )
+        (xochitl / f"{uuid}.content").write_text(json.dumps({"pages": pages}), encoding="utf-8")
+        (xochitl / uuid).mkdir()
+        for page in pages:
+            (xochitl / uuid / f"{page}.rm").write_bytes(
+                b"reMarkable .lines file, version=6          "
+            )
+
+    add_notebook(work, "Work", ["first", "second", "third"])
+    add_notebook(done, "Done", ["complete"])
+    online = MockConnection(fixture_dir=tablet)
+    session = MagicMock()
+    session.connect.return_value = False
+    offline = ReMarkableConnection(
+        password="test", ssh_session=session, credential_store=InMemoryCredentialStore()
+    )
+    connection = online
+
+    def create_backup(*args, **kwargs):
+        return ReMarkableBackup(*args, connection=connection, **kwargs)
+
+    rendered = Counter()
+
+    def render(source, target):
+        rendered[source.stem] += 1
+        if source.stem == "second" and rendered["second"] == 1:
+            return False
+        writer = PdfWriter()
+        width = 96 if source.read_bytes().endswith(b"different rendering") else 72
+        writer.add_blank_page(width=width, height=72)
+        with target.open("wb") as stream:
+            writer.write(stream)
+        return True
+
+    transcribed = Counter()
+
+    def transcribe(images, context):
+        transcribed[context] += 1
+        if context == "Work (page 2)" and transcribed[context] == 1:
+            raise AIRateLimitError("Test rate limit")
+        return ""
+
+    provider = MagicMock()
+    provider.transcribe_handwriting.side_effect = transcribe
+    monkeypatch.setattr("src.commands.pipeline.ReMarkableBackup", create_backup)
+    config = {
+        "backup_dir": str(backup_dir),
+        "output_dir": str(output_dir),
+        "pdf_dir": str(pdf_dir),
+        "watch_interval": 30,
+        "sync_actions": ["backup", "pdf", "ocr"],
+        "ai_provider": "github",
+        "embed_images": False,
+    }
+    monkeypatch.setattr(entry, "print_header", lambda: None)
+    monkeypatch.setattr("src.config.load_config", lambda: config)
+    monkeypatch.setattr("src.keyring_store.get_secret", lambda key: "")
+    monkeypatch.setattr(
+        "src.commands.watch_command.run_watch_command", lambda **kwargs: kwargs["run_once"]()
+    )
+    monkeypatch.setattr("src.hybrid_converter.convert_v6_file_with_rmc", render)
+    monkeypatch.setattr("src.ai.get_provider", lambda *args, **kwargs: provider)
+
+    def cycle():
+        result = CliRunner().invoke(entry.cli, ["watch", "--foreground"])
+        assert result.exception is None or isinstance(result.exception, SystemExit), result.output
+        return result.exit_code
+
+    assert cycle() == 1
+    assert rendered == {"first": 1, "second": 1, "third": 1, "complete": 1}
+    assert transcribed == {"Done (page 1)": 1}
+
+    pending_path = backup_dir / "pending.json"
+    pending_before_offline = pending_path.read_bytes()
+    connection = offline
+    assert cycle() == 0
+    assert run_pipeline(backup_dir, output_dir) == 1
+    assert pending_path.read_bytes() == pending_before_offline
+    assert transcribed == {"Done (page 1)": 1}
+
+    connection = online
+    assert cycle() == 1
+    assert rendered == {"first": 1, "second": 2, "third": 1, "complete": 1}
+    assert transcribed == {"Done (page 1)": 1, "Work (page 1)": 1, "Work (page 2)": 1}
+
+    assert cycle() == 0
+    assert cycle() == 0
+    assert rendered == {"first": 1, "second": 2, "third": 1, "complete": 1}
+    assert transcribed == {
+        "Done (page 1)": 1,
+        "Work (page 1)": 1,
+        "Work (page 2)": 2,
+        "Work (page 3)": 1,
+    }
+    assert sorted(path.name[:3] for path in (output_dir / "Folder" / "Work").glob("*.md")) == [
+        "001",
+        "002",
+        "003",
     ]
+    assert (pdf_dir / "Folder" / "Work.pdf").is_file()
+    assert all(not entries for entries in json.loads(pending_path.read_text()).values())
+
+    # The source changed, but rendering still produces the same PDF bytes.
+    merged_pdf = pdf_dir / "Folder" / "Work.pdf"
+    original_pdf = merged_pdf.read_bytes()
+    source = xochitl / work / "first.rm"
+    source.write_bytes(source.read_bytes() + b"changed source")
+    assert cycle() == 0
+    assert rendered["first"] == 2
+    assert merged_pdf.read_bytes() == original_pdf
+    assert transcribed["Work (page 1)"] == 1
+    assert all(not entries for entries in json.loads(pending_path.read_text()).values())
+
+    # A newly written PDF still needs OCR if checkpointing was interrupted after merging.
+    source.write_bytes(source.read_bytes() + b"different rendering")
+    with patch.object(PendingWatch, "finish_pdf", side_effect=OSError("interrupted checkpoint")):
+        assert cycle() == 1
+    assert merged_pdf.read_bytes() != original_pdf
+    assert transcribed["Work (page 1)"] == 1
+
+    assert cycle() == 0
+    assert rendered["first"] == 3
+    assert transcribed["Work (page 1)"] == 2
+    assert all(not entries for entries in json.loads(pending_path.read_text()).values())
 
 
 class TestRunPipeline:
@@ -274,3 +428,84 @@ class TestRunPipeline:
 
         result = self._run(tmp_path, notebook_filter="Nonexistent", force_export=True)
         assert result == 1
+
+
+@pytest.mark.parametrize(
+    "contents",
+    [
+        "",
+        '{"pdf":',
+        "null",
+        "[]",
+        '{"pdf": []}',
+        '{"pdf": {"notebook": [1]}}',
+        '{"markdown": null}',
+        '{"markdown": {"notebook": {"order": ["page"], "pages": "page"}}}',
+        '{"markdown": {"notebook": {"order": [], "pages": ["page"]}}}',
+        '{"pdf": {"notebook": ["page"]}, "rendered": {"notebook": false}}',
+    ],
+)
+def test_watch_cycle_recovers_invalid_pending_state(tmp_path, monkeypatch, capsys, contents):
+    from src.commands.pipeline import run_pipeline
+
+    backup = tmp_path / "backup"
+    backup.mkdir()
+    journal = backup / "pending.json"
+    journal.write_text(contents, encoding="utf-8")
+
+    monkeypatch.setattr("src.config.load_config", lambda: {"pdf_dir": str(tmp_path / "pdf")})
+    backup_tool = MagicMock()
+    backup_tool.run_backup.return_value = (True, set(), {})
+    monkeypatch.setattr("src.commands.pipeline.ReMarkableBackup", lambda *a, **kw: backup_tool)
+
+    assert run_pipeline(backup, tmp_path / "markdown", watch=True) == 0
+    backup_tool.run_backup.assert_called_once()
+    assert "Could not load pending watch state" in capsys.readouterr().err
+    assert journal.with_suffix(".json.corrupt").read_text(encoding="utf-8") == contents
+    assert not journal.exists()
+
+
+def test_watch_drops_pending_work_for_excluded_notebooks(tmp_path, monkeypatch):
+    from src.commands.pipeline import run_pipeline
+
+    backup = tmp_path / "backup"
+    backup.mkdir()
+    journal = backup / "pending.json"
+    journal.write_text(
+        json.dumps(
+            {
+                "pdf": {"excluded-pdf": ["page"]},
+                "markdown": {"excluded-md": {"order": ["page"], "pages": ["page"]}},
+                "rendered": {"excluded-pdf": ["page"]},
+                "merge_baselines": {"excluded-pdf": ""},
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(
+        "src.config.load_config", lambda: {"pdf_dir": str(tmp_path / "pdf"), "folders": ["Keep"]}
+    )
+    monkeypatch.setattr("src.hybrid_converter.find_notebooks", lambda root: [])
+    monkeypatch.setattr(
+        "src.hybrid_converter.organize_notebooks_by_structure",
+        lambda items, root: {
+            "documents_to_convert": [
+                {"uuid": uuid, "folder_path": "Excluded"}
+                for uuid in ("excluded-pdf", "excluded-md")
+            ]
+        },
+    )
+    with (
+        patch("src.commands.pipeline.run_conversion") as convert,
+        patch("src.ai.get_provider") as provider,
+    ):
+        assert run_pipeline(backup, tmp_path / "markdown", skip_backup=True, watch=True) == 0
+
+    assert json.loads(journal.read_text(encoding="utf-8")) == {
+        "pdf": {},
+        "markdown": {},
+        "rendered": {},
+        "merge_baselines": {},
+    }
+    convert.assert_not_called()
+    provider.assert_not_called()

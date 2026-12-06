@@ -20,6 +20,7 @@ def run_sync_command(
     use_wifi: bool = False,
     use_cloud: bool = False,
     wifi_host: str = "",
+    watch: bool = False,
 ) -> int:
     """Execute the sync command (backup + convert).
 
@@ -37,6 +38,7 @@ def run_sync_command(
         use_wifi: Use Wi-Fi instead of USB
         use_cloud: Download from reMarkable Cloud
         wifi_host: Wi-Fi IP/hostname of the tablet
+        watch: Skip the cycle if the tablet cannot be reached
 
     Returns:
         Exit code (0 for success, 1 for failure)
@@ -110,6 +112,9 @@ def run_sync_command(
             # ------------------------------------------------------------------
             # Post-sync command
             # ------------------------------------------------------------------
+            return 0
+        elif watch and getattr(backup_tool.connection, "tablet_unreachable", False) is True:
+            logging.info("Tablet is unreachable. Skipping this watch cycle.")
             return 0
         else:
             print("\n[ERROR] Sync failed. Check logs for details.")
