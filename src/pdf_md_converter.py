@@ -26,6 +26,7 @@ from typing import Callable, Dict, List, Optional, Tuple
 from .ocr.ocr_engine import OCREngine
 from .utils import sanitize_name
 from .utils.name_registry import NameRegistry
+from .utils.output_paths import NotebookOutputPaths, notebook_output_stem
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -383,6 +384,7 @@ class MarkdownExporter:
         changed_page_ids: Optional[set] = None,
         page_filter: Optional[int] = None,
         on_page_exported: Optional[Callable[[str], None]] = None,
+        output_stem: Optional[Path] = None,
     ) -> Optional[Path]:
         """Export a notebook as a folder with one Markdown file per page.
 
@@ -398,6 +400,7 @@ class MarkdownExporter:
                 changed in the backup.  When provided, pages in this set
                 are always re-exported regardless of hash state.
             page_filter: One-based page number to export from a per-page PDF list.
+            output_stem: Preallocated notebook directory relative to the output root.
 
         Returns:
             Path to the notebook folder, or *None* on failure.
@@ -406,14 +409,9 @@ class MarkdownExporter:
         name = notebook["name"]
         folder_path = notebook.get("folder_path", "")
 
-        safe = sanitize_name(name) or f"notebook_{uuid[:8]}"
-
-        # Notebook becomes a folder
-        notebook_dir = self.output_dir
-        if folder_path:
-            for segment in folder_path.split("/"):
-                notebook_dir = notebook_dir / sanitize_name(segment)
-        notebook_dir = notebook_dir / safe
+        if output_stem is None:
+            output_stem = notebook_output_stem(notebook, pdf=False)
+        notebook_dir = self.output_dir / output_stem
         notebook_dir.mkdir(parents=True, exist_ok=True)
 
         # Determine pages to process
@@ -594,6 +592,8 @@ class MarkdownExporter:
         page_filter: Optional[int] = None,
         updated_pages: Optional[Dict[str, set]] = None,
         on_page_exported: Optional[Callable[[str, str], None]] = None,
+        inventory: Optional[List[Dict]] = None,
+        live_uuids: Optional[set[str]] = None,
     ) -> Tuple[int, int, List[Path]]:
         """Export all notebooks to Markdown.
 
@@ -607,6 +607,8 @@ class MarkdownExporter:
                 these are used directly instead of scanning the cache dir.
             updated_pages: Dict mapping notebook UUID to set of changed page
                 IDs from the backup stage.
+            inventory: All discovered documents, including those filtered out of this export.
+            live_uuids: All document IDs from a complete backup inventory, when available.
 
         Returns:
             ``(exported_count, skipped_count, exported_dirs)`` tuple where
@@ -618,6 +620,14 @@ class MarkdownExporter:
         skipped = 0
         exported_dirs: List[Path] = []
         doc_notebooks = [nb for nb in notebooks if nb.get("type") == "DocumentType"]
+        all_documents = doc_notebooks if inventory is None else inventory
+        note_paths = NotebookOutputPaths(
+            self.backup_dir, self.output_dir, all_documents, pdf=False, live_uuids=live_uuids
+        )
+        note_paths.save(nb["uuid"] for nb in doc_notebooks)
+        if not doc_notebooks:
+            return exported, skipped, exported_dirs
+        pdf_paths = NotebookOutputPaths(self.backup_dir, pdf_output_dir, all_documents, pdf=True)
 
         # Count total pages for progress bar
         total_pages = 0
@@ -660,15 +670,8 @@ class MarkdownExporter:
                     description=f"{nb_name} (page 1 of {nb_pages})",
                 )
 
-                safe = sanitize_name(notebook["name"]) or f"notebook_{notebook['uuid'][:8]}"
-                folder_path = notebook.get("folder_path", "")
-
-                # Locate the PDF produced by the converter
-                pdf_dir = pdf_output_dir
-                if folder_path:
-                    for seg in folder_path.split("/"):
-                        pdf_dir = pdf_dir / sanitize_name(seg)
-                pdf_path = pdf_dir / f"{safe}.pdf"
+                pdf_stem = pdf_paths[notebook["uuid"]]
+                pdf_path = pdf_output_dir / pdf_stem.with_name(f"{pdf_stem.name}.pdf")
 
                 # Use page PDFs from pipeline if available, else scan cache
                 page_pdfs_list: Optional[List[Path]] = None
@@ -727,6 +730,7 @@ class MarkdownExporter:
                     changed_page_ids=nb_changed_pages,
                     page_filter=page_filter,
                     on_page_exported=_page_exported if on_page_exported is not None else None,
+                    output_stem=note_paths[notebook["uuid"]],
                 )
                 # Ensure we advance the full count even if pages were fewer
                 remaining = nb_pages - (nb_pages if result else 0)

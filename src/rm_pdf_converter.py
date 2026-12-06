@@ -20,6 +20,7 @@ from typing import Callable, Dict, List, Optional, Tuple
 from .hybrid_converter import convert_notebook, find_notebooks, organize_notebooks_by_structure
 from .template_renderer import TemplateRenderer
 from .utils.console import create_progress, print_error
+from .utils.output_paths import NotebookOutputPaths
 
 
 def run_conversion(
@@ -73,31 +74,40 @@ def run_conversion(
         logging.warning("No items found in backup directory")
         return False, {}, []
 
-    # Filter by updated UUIDs if provided
+    # Keep the entire inventory for output naming, including unselected notebooks.
+    organization = organize_notebooks_by_structure(all_items, backup_dir)
+    inventory = organization["documents_to_convert"]
+    notebooks = inventory
+    paths = NotebookOutputPaths(
+        backup_dir,
+        output_dir,
+        inventory,
+        pdf=True,
+        live_uuids=getattr(all_items, "live_uuids", None),
+    )
+
     if updated_uuids is not None:
         if not updated_uuids:
             logging.info("No updated notebooks — skipping conversion")
             print("  No notebooks changed — skipping conversion")
+            paths.save(())
             return True, {}, []
-        all_items = [item for item in all_items if item["uuid"] in updated_uuids]
-        if not all_items:
+        notebooks = [item for item in notebooks if item["uuid"] in updated_uuids]
+        if not notebooks:
             logging.info("No updated notebooks found for conversion")
+            paths.save(())
             return True, {}, []
 
-    # Filter by notebook name/UUID if provided
     if notebook_filter:
-        all_items = [
+        notebooks = [
             item
-            for item in all_items
+            for item in notebooks
             if item["uuid"] == notebook_filter or item["name"] == notebook_filter
         ]
-        if not all_items:
+        if not notebooks:
+            paths.save(())
             logging.error(f"Notebook not found: {notebook_filter}")
             return False, {}, []
-
-    # Organize into folder structure
-    organization = organize_notebooks_by_structure(all_items, backup_dir)
-    notebooks = organization["documents_to_convert"]
 
     # Filter by selected folders if provided
     if folder_filter:
@@ -118,12 +128,15 @@ def run_conversion(
         )
 
     if not notebooks:
+        paths.save(())
         logging.warning("No convertible notebooks found")
         return on_notebook_converted is not None, {}, []
 
     # Apply sample limit if specified
     if sample and sample > 0:
         notebooks = notebooks[:sample]
+
+    paths.save(nb["uuid"] for nb in notebooks)
 
     # Initialize template renderer if templates directory exists
     templates_dir = backup_dir / "Templates"
@@ -226,6 +239,7 @@ def run_conversion(
                     changed_page_ids=notebook_changed_pages,
                     on_page_done=_on_page_done,
                     on_page_start=_on_page_start,
+                    output_stem=paths[notebook["uuid"]],
                     **render_callbacks,
                 )
 
