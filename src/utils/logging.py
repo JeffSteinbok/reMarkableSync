@@ -23,30 +23,6 @@ _NONE_LEVEL = logging.CRITICAL + 10
 LOG_FILE_NAME = "remarkablesync.log"
 
 
-class _PrivateRotatingFileHandler(RotatingFileHandler):
-    """Restrict file permissions on both initial open and rollover."""
-
-    def _open(self):
-        if os.name != "posix":
-            return super()._open()
-
-        return open(
-            self.baseFilename,
-            self.mode,
-            encoding=self.encoding,
-            errors=self.errors,
-            opener=lambda path, flags: os.open(path, flags, 0o600),
-        )
-
-
-def _tighten_permissions(path: Path, mode: int) -> None:
-    try:
-        path.chmod(mode, follow_symlinks=False)
-    except (OSError, NotImplementedError):
-        # The path may be absent, inaccessible, or a symlink.
-        pass
-
-
 def _write_session_header(file_handler: RotatingFileHandler) -> None:
     """Write a session header to the log file for easy identification."""
     try:
@@ -190,19 +166,9 @@ def setup_logging(
 
     # --- File handler with rotation (always DEBUG) ---
     if log_dir:
-        log_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+        log_dir.mkdir(parents=True, exist_ok=True)
         log_file = log_dir / LOG_FILE_NAME
-        if os.name == "posix":
-            _tighten_permissions(log_dir, 0o700)
-            _tighten_permissions(log_file, 0o600)
-            try:
-                for rotated_log in log_dir.glob(f"{LOG_FILE_NAME}.*"):
-                    if rotated_log.suffix[1:].isdigit():
-                        _tighten_permissions(rotated_log, 0o600)
-            except OSError:
-                # Logging can continue if old files cannot be listed.
-                pass
-        file_handler = _PrivateRotatingFileHandler(
+        file_handler = RotatingFileHandler(
             log_file,
             mode="a",
             maxBytes=MAX_LOG_SIZE_BYTES,
