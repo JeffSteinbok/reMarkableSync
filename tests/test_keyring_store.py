@@ -6,6 +6,7 @@ import pytest
 from keyring import core
 
 from src import keyring_store
+from tests.conftest import BlockedKeyring
 
 
 @pytest.mark.parametrize(
@@ -18,8 +19,9 @@ from src import keyring_store
     ],
 )
 def test_pytest_blocks_system_keyring_access(operation, args):
-    # Prevent backend discovery even if the suite's guard is accidentally removed.
+    # Block discovery and reject a cached backend before invoking any operation.
     with patch.object(core, "init_backend", side_effect=AssertionError("Keyring discovery")):
+        assert type(core.get_keyring()) is BlockedKeyring, "Expected pytest's blocked keyring"
         with pytest.raises(pytest.fail.Exception, match="Unexpected keyring access"):
             operation(*args)
 
