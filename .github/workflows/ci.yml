@@ -12,13 +12,42 @@ on:
   pull_request:
     branches:
       - main
-    paths-ignore:
-      - 'docs/**'
-      - '*.md'
-      - '.github/ISSUE_TEMPLATE/**'
+
+permissions:
+  contents: read
 
 jobs:
+  changes:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    outputs:
+      full-ci: ${{ steps.filter.outputs.full-ci }}
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check whether the PR needs full CI
+        id: filter
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          # Match the previous pull_request path exclusions.
+          status=0
+          git diff --quiet --no-renames "$BASE_SHA...$HEAD_SHA" -- \
+            ':(exclude,glob)docs/**' \
+            ':(exclude,glob)*.md' \
+            ':(exclude,glob).github/ISSUE_TEMPLATE/**' || status=$?
+          case "$status" in
+            0) echo 'full-ci=false' >> "$GITHUB_OUTPUT" ;;
+            1) echo 'full-ci=true' >> "$GITHUB_OUTPUT" ;;
+            *) exit "$status" ;;
+          esac
+
   lint:
+    needs: changes
+    if: ${{ !cancelled() && (github.event_name == 'push' || needs.changes.outputs.full-ci == 'true') }}
     uses: ./.github/workflows/common-lint.yml
 
   test-windows-311:
@@ -48,3 +77,33 @@ jobs:
     with:
       python-version: '3.13'
       os: windows-latest
+
+  ci-gate:
+    name: ci-gate
+    if: always() && github.event_name == 'pull_request'
+    needs:
+      - changes
+      - lint
+      - test-windows-311
+      - test-macos-311
+      - test-macos-313
+      - test-windows-313
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Require successful CI when needed
+        env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          FULL_CI: ${{ needs.changes.outputs.full-ci }}
+          CI_PASSED: ${{ !contains(needs.*.result, 'failure') &&
+            !contains(needs.*.result, 'cancelled') && !contains(needs.*.result, 'skipped') }}
+          CI_RESULTS: ${{ join(needs.*.result, ',') }}
+        run: |
+          if [[ "$CHANGES_RESULT" == success && "$FULL_CI" == false ]]; then
+            exit 0
+          fi
+          if [[ "$CHANGES_RESULT" == success && "$FULL_CI" == true && "$CI_PASSED" == true ]]; then
+            exit 0
+          fi
+          echo "::error::CI gate failed (path check: $CHANGES_RESULT, full CI: $FULL_CI, job results: $CI_RESULTS)"
+          exit 1
