@@ -278,7 +278,9 @@ def run_pipeline(
             force=force_export,
             converted_pages=converted_pages,
             page_filter=page_filter,
-            updated_pages=updated_pages,
+            # A skipped backup supplies no change information. An empty real
+            # backup result still lets export fill in missing Markdown notes.
+            updated_pages=None if skip_backup else updated_pages,
         )
         write_manifest(backup_dir.parent / "updated_md.txt", sorted(exported_dirs), "updated_md")
         if exporter.failed_pages:

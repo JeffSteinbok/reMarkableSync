@@ -246,6 +246,7 @@ remarkable_id: xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
 notebook: Work
 folder: Work/Meetings
 page: 1
+remarkable_page_id: yyyyyyyy-yyyy-yyyy-yyyy-yyyyyyyyyyyy
 created: 2025-01-15
 ai_provider: GitHubModelsProvider
 ai_model: gpt-4o-mini
@@ -258,10 +259,12 @@ tags:
 - **Follow up** with Alice on the Q1 plan
 - Schedule review for next Friday
 
-![page 1](_images/page_001.png)
+![page 1](_images/page_yyyyyyyy-yyyy-yyyy-yyyy-yyyyyyyyyyyy.png)
 ```
 
 Page images are stored in a `_images/` subfolder next to the Markdown files.
+
+Exports from older versions are left in place. You can delete older duplicates by hand.
 
 ## Troubleshooting
 
