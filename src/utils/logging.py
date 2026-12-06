@@ -10,6 +10,8 @@ from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from typing import Optional
 
+import click
+
 # Log rotation settings
 MAX_LOG_SIZE_BYTES = 5 * 1024 * 1024  # 5 MB per file
 MAX_LOG_BACKUP_COUNT = 3  # Keep 3 rotated files (total 4 including current)
@@ -28,8 +30,9 @@ def _write_session_header(file_handler: RotatingFileHandler) -> None:
     except ImportError:
         __version__ = "unknown"
 
-    # Get command line
-    cmd = " ".join(sys.argv)
+    # Use the registered command name without logging argument values.
+    context = click.get_current_context(silent=True)
+    command = context.command.name if context else None
 
     # Build header
     separator = "=" * 70
@@ -39,13 +42,18 @@ def _write_session_header(file_handler: RotatingFileHandler) -> None:
         separator,
         f"SESSION START: {timestamp}",
         separator,
-        f"Command: {cmd}",
-        f"Version: RemarkableSync v{__version__}",
-        f"Python: {platform.python_version()}",
-        f"Platform: {platform.system()} {platform.release()}",
-        separator,
-        "",
     ]
+    if command:
+        lines.append(f"Command: {command}")
+    lines.extend(
+        [
+            f"Version: RemarkableSync v{__version__}",
+            f"Python: {platform.python_version()}",
+            f"Platform: {platform.system()} {platform.release()}",
+            separator,
+            "",
+        ]
+    )
 
     # Write directly to file handler
     for line in lines:

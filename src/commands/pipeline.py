@@ -17,6 +17,7 @@ from ..rm_pdf_converter import run_conversion
 from ..utils import write_manifest
 from ..utils.console import print_error, print_success, print_warn
 from ..utils.logging import setup_logging
+from .pending_watch import PendingWatch
 
 
 def run_pipeline(
@@ -41,6 +42,7 @@ def run_pipeline(
     use_wifi: bool = False,
     use_cloud: bool = False,
     wifi_host: str = "",
+    watch: bool = False,
 ) -> int:
     """Run the full pipeline: backup → PDF → OCR/AI → Markdown export.
 
@@ -64,6 +66,7 @@ def run_pipeline(
         use_wifi: Use Wi-Fi connection.
         use_cloud: Download from reMarkable Cloud.
         wifi_host: Wi-Fi IP/hostname.
+        watch: Resume pending work and skip cycles when the tablet is offline.
 
     Returns:
         Exit code (0 for success, 1 for failure).
@@ -83,6 +86,7 @@ def run_pipeline(
         print("[ERROR] No PDF directory configured. Run 'remarkablesync config' first.")
         return 1
     folder_filter = config.get("folders", []) or None
+    pending = PendingWatch(backup_dir) if watch else None
 
     if use_cloud:
         conn_label = "reMarkable Cloud"
@@ -128,9 +132,18 @@ def run_pipeline(
         )
         backup_ok = False
         try:
+            backup_callbacks = {"on_updated": pending.add_backup} if pending is not None else {}
             success, updated_uuids, updated_pages = backup_tool.run_backup(
                 backup_templates=True,
+                **backup_callbacks,
             )
+            if (
+                watch
+                and not success
+                and getattr(backup_tool.connection, "tablet_unreachable", False) is True
+            ):
+                logging.info("Tablet is unreachable. Skipping this watch cycle.")
+                return 0
             if not success:
                 print_error("  ERR - Backup failed.")
             else:
@@ -150,29 +163,86 @@ def run_pipeline(
     else:
         print("\n[1/3] Backup skipped (--skip-backup)")
 
+    def discover_notebooks():
+        from ..hybrid_converter import find_notebooks, organize_notebooks_by_structure
+
+        # Discover notebooks and their folder paths
+        all_items = find_notebooks(backup_dir)
+        if not all_items:
+            print("      No notebooks found in backup directory. Continuing to post-sync step.")
+
+        org = organize_notebooks_by_structure(all_items, backup_dir)
+        notebooks = org["documents_to_convert"]
+
+        # Filter by selected folders from config
+        if folder_filter:
+            include_root = "(Root)" in folder_filter
+            real_folders = [f for f in folder_filter if f != "(Root)"]
+            notebooks = [
+                nb
+                for nb in notebooks
+                if (include_root and not nb.get("folder_path", ""))
+                or (nb.get("folder_path", "") and nb["folder_path"].split("/")[0] in real_folders)
+            ]
+
+        # Filter by notebook name/UUID if specified
+        if notebook_filter:
+            notebooks = [
+                nb
+                for nb in notebooks
+                if nb["uuid"] == notebook_filter or nb["name"] == notebook_filter
+            ]
+            if not notebooks:
+                print(f"  Notebook not found: {notebook_filter}")
+
+        return notebooks
+
     # ------------------------------------------------------------------
     # Stage 2: PDF conversion
     # ------------------------------------------------------------------
     converted_pages: Optional[Dict[str, List[Path]]] = None  # None = run on all
 
-    if not skip_convert:
+    if pending is not None and (pending.pdf or pending.markdown):
+        notebooks = discover_notebooks()
+        pending.retain_notebooks({nb["uuid"] for nb in notebooks})
+        pending.restore_missing_pages(backup_dir / "PagePDFs")
+    conversion_ok = True
+    if not skip_convert and (pending is None or pending.pdf):
         print("\n[2/3] Converting notebooks to PDF...")
 
         try:
+            conversion_callbacks = {}
+            pdf_uuids = updated_uuids if not force_convert and not skip_backup else None
+            pdf_pages = None if force_convert else updated_pages
+            if pending is not None:
+                pdf_uuids = set(pending.pdf)
+                pdf_pages = {
+                    uuid: None if pages is None else set(pages)
+                    for uuid, pages in pending.pdf.items()
+                }
+                conversion_callbacks = {
+                    "on_notebook_converted": pending.finish_pdf,
+                    "on_page_rendered": pending.finish_render,
+                    "rendered_pages": pending.rendered,
+                    "merge_baseline": pending.merge_baseline,
+                }
             conversion_ok, converted_pages, merged_pdfs = run_conversion(
                 backup_dir=backup_dir,
                 output_dir=pdf_output_dir,
                 verbose=log_level,
-                updated_uuids=updated_uuids if not force_convert and not skip_backup else None,
-                updated_pages=None if force_convert else updated_pages,
+                updated_uuids=pdf_uuids,
+                updated_pages=pdf_pages,
                 folder_filter=folder_filter,
                 notebook_filter=notebook_filter,
+                **conversion_callbacks,
             )
             if not conversion_ok:
-                logging.error("PDF conversion failed; Markdown export was not run.")
+                logging.error("PDF conversion failed.")
                 print_error("  ERR - PDF conversion failed. See the log for page errors.")
-                return 1
-            print_success("  OK - PDF conversion done")
+                if pending is None:
+                    return 1
+            else:
+                print_success("  OK - PDF conversion done")
             all_page_pdfs = sorted(p for pages in converted_pages.values() for p in pages)
             write_manifest(
                 backup_dir.parent / "updated_pdf_pages.txt", all_page_pdfs, "updated_pdf_pages"
@@ -184,17 +254,19 @@ def run_pipeline(
             logging.error("Conversion error: %s", exc)
             print_error(f"  ERR - PDF conversion failed: {exc}")
             return 1
-    else:
+    elif skip_convert:
         print("\n[2/3] PDF conversion skipped (--skip-convert)")
 
     # ------------------------------------------------------------------
     # Stage 3: OCR + Markdown export
     # ------------------------------------------------------------------
+    if pending is not None and not (pending.markdown.keys() - pending.pdf.keys()):
+        return 0 if conversion_ok else 1
+
     print("\n[3/3] Exporting to Markdown...")
 
     # Build OCR engine
     from ..ai import get_provider as get_ai_provider
-    from ..hybrid_converter import find_notebooks, organize_notebooks_by_structure
     from ..ocr import OCREngine
     from ..pdf_md_converter import MarkdownExporter
 
@@ -233,36 +305,27 @@ def run_pipeline(
         embed_images=embed_images,
     )
 
-    # Discover notebooks and their folder paths
-    all_items = find_notebooks(backup_dir)
-    if not all_items:
-        print("      No notebooks found in backup directory. Continuing to post-sync step.")
-
-    org = organize_notebooks_by_structure(all_items, backup_dir)
-    notebooks = org["documents_to_convert"]
-
-    # Filter by selected folders from config
-    if folder_filter:
-        include_root = "(Root)" in folder_filter
-        real_folders = [f for f in folder_filter if f != "(Root)"]
-        notebooks = [
-            nb
-            for nb in notebooks
-            if (include_root and not nb.get("folder_path", ""))
-            or (nb.get("folder_path", "") and nb["folder_path"].split("/")[0] in real_folders)
-        ]
-
-    # Filter by notebook name/UUID if specified
-    if notebook_filter:
-        notebooks = [
-            nb for nb in notebooks if nb["uuid"] == notebook_filter or nb["name"] == notebook_filter
-        ]
-        if not notebooks:
-            print(f"  Notebook not found: {notebook_filter}")
+    if pending is None:
+        notebooks = discover_notebooks()
+        if notebook_filter and not notebooks:
             return 1
 
     # Filter to only notebooks that had PDFs generated in the pipeline
-    if not force_export and converted_pages is not None:
+    export_callbacks = {}
+    export_page_pdfs = converted_pages
+    if pending is not None:
+        notebooks = [
+            nb
+            for nb in notebooks
+            if nb["uuid"] in pending.markdown and nb["uuid"] not in pending.pdf
+        ]
+        export_page_pdfs = {
+            uuid: [backup_dir / "PagePDFs" / uuid / f"{page}.pdf" for page in entry["order"]]
+            for uuid, entry in pending.markdown.items()
+        }
+        updated_pages = {uuid: set(entry["pages"]) for uuid, entry in pending.markdown.items()}
+        export_callbacks = {"on_page_exported": pending.finish_page}
+    elif not force_export and converted_pages is not None:
         converted_uuids = set(converted_pages.keys())
         notebooks = [n for n in notebooks if n["uuid"] in converted_uuids]
     elif not force_export and updated_uuids is not None and not skip_backup:
@@ -276,9 +339,11 @@ def run_pipeline(
             notebooks=notebooks,
             pdf_output_dir=pdf_output_dir,
             force=force_export,
-            converted_pages=converted_pages,
+            converted_pages=export_page_pdfs,
             page_filter=page_filter,
-            updated_pages=updated_pages,
+            # A skipped backup supplies no change information for manual export.
+            updated_pages=None if skip_backup and pending is None else updated_pages,
+            **export_callbacks,
         )
         write_manifest(backup_dir.parent / "updated_md.txt", sorted(exported_dirs), "updated_md")
         if exporter.failed_pages:
@@ -310,4 +375,4 @@ def run_pipeline(
     print(f"  Duration   : {mins}m {secs}s")
     print("=" * 70)
 
-    return 0
+    return 0 if conversion_ok else 1

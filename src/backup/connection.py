@@ -196,6 +196,8 @@ class ReMarkableConnection:
         Returns:
             True if connection successful, False otherwise.
         """
+        self.tablet_unreachable = False
+
         # Run pre-sync command
         if self.pre_sync_command:
             from ..utils import run_shell_command
@@ -258,6 +260,7 @@ class ReMarkableConnection:
                         break
             else:
                 # All timeout attempts failed
+                self.tablet_unreachable = True
                 print_error(
                     f"  ERR - Connection to {self.host} failed. "
                     "Check that the tablet is connected and try again."

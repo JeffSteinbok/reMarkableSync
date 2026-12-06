@@ -73,7 +73,7 @@ body:
     attributes:
       label: Debug Log
       description: |
-        **Please attach or paste your DEBUG log.** See [How to get DEBUG logs](https://github.com/JeffSteinbok/RemarkableSync/blob/main/docs/debug-logs.md) for instructions.
+        **Please redact passwords, API tokens, and private information before attaching or pasting your DEBUG log.** See [How to get DEBUG logs](https://github.com/JeffSteinbok/RemarkableSync/blob/main/docs/debug-logs.md) for instructions.
       render: text
     validations:
       required: true

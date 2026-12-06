@@ -11,10 +11,32 @@ from pathlib import Path
 from typing import Generator
 
 import pytest
+from keyring import core
+from keyring.backend import KeyringBackend
 
 # Add the project root to the Python path so imports work
 project_root = Path(__file__).parent.parent
 sys.path.insert(0, str(project_root))
+
+
+def _unexpected_keyring_access(*args, **kwargs):
+    pytest.fail("Unexpected keyring access. Inject an in-memory credential store or mock.")
+
+
+class BlockedKeyring(KeyringBackend):
+    priority = 0
+    get_credential = _unexpected_keyring_access
+    get_password = _unexpected_keyring_access
+    set_password = _unexpected_keyring_access
+    delete_password = _unexpected_keyring_access
+
+
+def pytest_configure(config):
+    """Block system keyring access before test modules are collected."""
+    monkeypatch = pytest.MonkeyPatch()
+    config.add_cleanup(monkeypatch.undo)
+    monkeypatch.setattr(core, "_keyring_backend", BlockedKeyring())
+    monkeypatch.setattr(core, "init_backend", _unexpected_keyring_access)
 
 
 @pytest.fixture

@@ -1,6 +1,9 @@
 """Tests for the logging utility module."""
 
 import logging
+import sys
+
+import pytest
 
 from src.utils.logging import LogLevel, is_interactive, setup_logging
 
@@ -100,3 +103,59 @@ class TestSetupLogging:
         setup_logging(LogLevel.DBG, log_dir=tmp_path)
         assert logging.getLogger("paramiko").level >= logging.WARNING
         assert logging.getLogger("openai").level >= logging.WARNING
+
+
+@pytest.mark.parametrize(
+    "option",
+    [
+        "--password {}",
+        "--password={}",
+        "-p {}",
+        "-p={}",
+        "-p{}",
+        "--ai-api-key {}",
+        "--ai-api-key={}",
+    ],
+)
+def test_session_log_excludes_cli_secrets(monkeypatch, tmp_path, option):
+    import click
+
+    secret = "test-credential-value"
+    monkeypatch.setattr(sys, "argv", ["reMarkableSync", "md", *option.format(secret).split()])
+    with click.Context(click.Command("md")):
+        setup_logging(log_dir=tmp_path)
+
+    content = (tmp_path / "remarkablesync.log").read_text(encoding="utf-8")
+    assert secret not in content
+    assert "Command: md" in content
+
+
+def test_default_markdown_run_keeps_keyring_token_out_of_log(monkeypatch, tmp_path):
+    import reMarkableSync
+
+    secret = "test-keyring-credential"
+    config_path = tmp_path / "config.json"
+    config_path.touch()
+    monkeypatch.setattr(sys, "argv", ["reMarkableSync"])
+    monkeypatch.setattr("src.config.get_config_path", lambda: config_path)
+    monkeypatch.setattr(
+        "src.config.load_config",
+        lambda: {"sync_actions": ["ocr"], "output_dir": str(tmp_path), "ai_provider": "github"},
+    )
+    monkeypatch.setattr("src.keyring_store.get_secret", lambda key: secret)
+    monkeypatch.setattr(reMarkableSync, "print_header", lambda: None)
+    monkeypatch.setattr(reMarkableSync, "check_config_compatibility", lambda: True)
+
+    def run_pipeline(**options):
+        assert options["ai_api_key"] == secret
+        setup_logging(log_dir=tmp_path)
+        return 0
+
+    monkeypatch.setattr("src.commands.pipeline.run_pipeline", run_pipeline)
+    with pytest.raises(SystemExit) as exc:
+        reMarkableSync.main()
+
+    assert exc.value.code == 0
+    content = (tmp_path / "remarkablesync.log").read_text(encoding="utf-8")
+    assert secret not in content
+    assert secret not in sys.argv

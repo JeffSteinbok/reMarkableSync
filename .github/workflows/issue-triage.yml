@@ -9,7 +9,10 @@ permissions:
 
 jobs:
   check-template:
-    if: github.event.action == 'opened'
+    if: >-
+      github.event.action == 'opened' &&
+      github.event.issue.user.login != 'JeffSteinbok' &&
+      github.event.issue.user.login != 'jeffsteinbok-steward-oss[bot]'
     runs-on: ubuntu-latest
     steps:
       - name: Enforce issue template
@@ -70,6 +73,9 @@ jobs:
             });
 
   check-logs:
+    if: >-
+      github.event.issue.user.login != 'JeffSteinbok' &&
+      github.event.issue.user.login != 'jeffsteinbok-steward-oss[bot]'
     runs-on: ubuntu-latest
     steps:
       - name: Validate bug report content
@@ -166,7 +172,7 @@ jobs:
             }
 
             const missing = [];
-            if (missingLogs) missing.push('**Debug log** — run with `--log-level DEBUG` and paste the output. See [how to get debug logs](https://github.com/JeffSteinbok/reMarkableSync/blob/main/docs/debug-logs.md)');
+            if (missingLogs) missing.push('**Debug log** — run with `--log-level DBG`, redact passwords, API tokens, and private information, then paste the redacted output. See [how to get debug logs](https://github.com/JeffSteinbok/reMarkableSync/blob/main/docs/debug-logs.md)');
             if (missingDescription) missing.push('**Description** — describe what you expected vs. what actually happened');
             if (missingVersion) missing.push('**Version** — run `reMarkableSync --version` or `pip show remarkablesync`');
 

@@ -339,8 +339,10 @@ class TestConfigureCloudAuth:
 
 
 def test_run_config_command_without_ocr_preserves_embed_images():
+    from src.backup import InMemoryCredentialStore
     from src.commands.config_command import run_config_command
 
+    credentials = InMemoryCredentialStore()
     fake_inquirer = FakeInquirer(
         [
             "usb",  # connection mode
@@ -383,6 +385,7 @@ def test_run_config_command_without_ocr_preserves_embed_images():
                 },
             ),
             patch("src.commands.config_command._get_folder_choices_live", return_value=[]),
+            patch("src.backup.credential_store.create_credential_store", return_value=credentials),
             patch(
                 "src.commands.config_command.save_config", return_value=Path("/tmp/config.json")
             ) as mock_save,
@@ -392,6 +395,8 @@ def test_run_config_command_without_ocr_preserves_embed_images():
     assert mock_save.call_count == 1
     saved = mock_save.call_args.args[0]
     assert not saved["embed_images"]
+    assert saved["password_in_keyring"]
+    assert credentials.get_password("reMarkableSync", "reMarkable_ssh") == "saved-password"
 
 
 def test_run_config_command_saves_cloud_missing_policy(capsys):

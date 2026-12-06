@@ -10,7 +10,7 @@ Output structure (inside the output directory)::
         <folder_path>/
             <notebook_name>.md          ← Markdown note
             <notebook_name>/
-                page_001.png            ← page images (attachments)
+                page_<page_id>.png      ← page images (attachments)
                 page_002.png
                 ...
 """
@@ -21,7 +21,7 @@ import logging
 import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Callable, Dict, List, Optional, Tuple
 
 from .ocr.ocr_engine import OCREngine
 from .utils import sanitize_name
@@ -161,6 +161,7 @@ class MarkdownExporter:
         page_num: int,
         page_text: str,
         page_image: Optional[Path] = None,
+        page_id: Optional[str] = None,
     ) -> str:
         """Build Markdown content for a single page."""
         lines: List[str] = []
@@ -186,6 +187,8 @@ class MarkdownExporter:
             f"page: {page_num}\n"
             f"created: {now}\n"
         )
+        if page_id:
+            props += f"remarkable_page_id: {page_id}\n"
         if ai_provider:
             props += f"ai_provider: {ai_provider}\n"
         if ai_model:
@@ -283,6 +286,93 @@ class MarkdownExporter:
     # Export entry point
     # ------------------------------------------------------------------
 
+    @staticmethod
+    def _index_page_notes(
+        notebook_dir: Path, notebook_id: str
+    ) -> Tuple[Dict[str, Dict[Path, Tuple[int, bool]]], set[int]]:
+        """Group generated notes by page ID and legacy notes by page number."""
+        by_id = {}
+        legacy_positions = set()
+        for path in notebook_dir.glob("*.md"):
+            if path.is_symlink() or not path.is_file():
+                continue
+            try:
+                with path.open(encoding="utf-8") as note:
+                    if note.readline().rstrip() != "---":
+                        continue
+                    fields = {}
+                    for line in note:
+                        if line.rstrip() == "---":
+                            break
+                        key, _, value = line.rstrip().partition(": ")
+                        fields[key] = value
+                    else:
+                        continue
+                page_num = int(fields.get("page", ""))
+            except (OSError, ValueError):
+                continue
+            if fields.get("source") != "reMarkable" or fields.get("remarkable_id") != notebook_id:
+                continue
+            prefix = f"{page_num:03d}"
+            if path.stem != prefix and not path.stem.startswith(f"{prefix} - "):
+                continue
+            page_id = fields.get("remarkable_page_id")
+            if page_id:
+                title = sanitize_name(fields.get("title", "").removeprefix('"').removesuffix('"'))
+                expected_stem = f"{prefix} - {title}" if title else prefix
+                matches_stem = path.stem == expected_stem or (
+                    title == f"Page {page_num}" and path.stem == prefix
+                )
+                by_id.setdefault(page_id, {})[path] = (page_num, matches_stem)
+            else:
+                legacy_positions.add(page_num)
+        return by_id, legacy_positions
+
+    @staticmethod
+    def _write_page_note(
+        notebook_dir: Path, stem: str, content: bytes, prior_paths: set[Path]
+    ) -> None:
+        path = notebook_dir / f"{stem}.md"
+        collision_stem = stem if " - " in stem else f"{stem} - Page"
+        suffix = 1
+        # Another page can still occupy this name during a reorder.
+        while path not in prior_paths and (path.exists() or path.is_symlink()):
+            path = notebook_dir / f"{collision_stem} ({suffix}).md"
+            suffix += 1
+
+        # Stage beside the destination so atomic replacement works on any vault volume.
+        # A hidden, non-Markdown file keeps incomplete writes out of the note list.
+        replacement = None
+        try:
+            with tempfile.NamedTemporaryFile(
+                dir=notebook_dir, prefix=".rs-md-", suffix=".tmp", delete=False
+            ) as staged:
+                replacement = Path(staged.name)
+                staged.write(content)
+            replacement.replace(path)
+        finally:
+            if replacement is not None:
+                replacement.unlink(missing_ok=True)
+
+        for old_path in prior_paths - {path}:
+            old_path.unlink(missing_ok=True)
+
+    def _move_page_note(self, source: Path, page_num: int) -> None:
+        """Move a generated note to its new position without changing its body."""
+        lines = source.read_bytes().splitlines(keepends=True)
+        for index, line in enumerate(lines[1:], start=1):
+            if line.rstrip() == b"---":
+                break
+            if line.startswith(b"page: "):
+                ending = line[len(line.rstrip(b"\r\n")) :]
+                lines[index] = f"page: {page_num}".encode() + ending
+                _, separator, title = source.stem.partition(" - ")
+                stem = f"{page_num:03d}{separator}{title}"
+                self._write_page_note(source.parent, stem, b"".join(lines), {source})
+                return
+
+        raise OSError(f"Missing page metadata in {source}")
+
     def export_notebook(
         self,
         notebook: Dict,
@@ -291,6 +381,8 @@ class MarkdownExporter:
         page_pdfs: Optional[List[Path]] = None,
         on_page_done: Optional[callable] = None,
         changed_page_ids: Optional[set] = None,
+        page_filter: Optional[int] = None,
+        on_page_exported: Optional[Callable[[str], None]] = None,
     ) -> Optional[Path]:
         """Export a notebook as a folder with one Markdown file per page.
 
@@ -300,11 +392,12 @@ class MarkdownExporter:
             force: Re-export even if the notebook hasn't changed.
             page_pdfs: Optional list of cached per-page PDF paths.
             on_page_done: Callback ``(page_num, total_pages, cached=False)``
-                called after each page is processed.  *cached* is True when
-                the page was skipped because its PDF hash was unchanged.
+                called after each page is processed. *cached* is True when
+                an unchanged page is skipped or its exported note is moved.
             changed_page_ids: Set of page IDs (UUID stems) known to have
                 changed in the backup.  When provided, pages in this set
                 are always re-exported regardless of hash state.
+            page_filter: One-based page number to export from a per-page PDF list.
 
         Returns:
             Path to the notebook folder, or *None* on failure.
@@ -324,34 +417,68 @@ class MarkdownExporter:
         notebook_dir.mkdir(parents=True, exist_ok=True)
 
         # Determine pages to process
-        pages_to_process: List[Path] = []
+        pages_to_process = []
         if page_pdfs:
-            pages_to_process = [p for p in page_pdfs if p.exists()]
+            pages_to_process = [
+                (number, path, path.stem)
+                for number, path in enumerate(page_pdfs, start=1)
+                if on_page_exported is not None or path.exists()
+            ]
+            if page_filter:
+                if 1 <= page_filter <= len(page_pdfs):
+                    pages_to_process = [page for page in pages_to_process if page[0] == page_filter]
+                else:
+                    logging.warning(
+                        "Page %d not found (notebook has %d pages)", page_filter, len(page_pdfs)
+                    )
         elif pdf_path.exists():
-            pages_to_process = [pdf_path]
+            pages_to_process = [(1, pdf_path, None)]
 
         if not pages_to_process:
             logging.warning("No PDFs found for notebook '%s'", name)
             self.failed_pages += 1
             return None
 
-        total_pages = len(pages_to_process)
+        total_pages = len(page_pdfs) if page_pdfs else len(pages_to_process)
+        notes_by_id, legacy_positions = self._index_page_notes(notebook_dir, uuid)
         failed_before = self.failed_pages
 
         with tempfile.TemporaryDirectory(prefix="rs_md_") as tmp_str:
             tmp_dir = Path(tmp_str)
             rate_limited = False
 
-            for pg_idx, pg_pdf in enumerate(pages_to_process, start=1):
-                # Skip pages that haven't changed
+            for pg_idx, pg_pdf, page_id in pages_to_process:
+                existing_notes = notes_by_id.get(page_id, {}) if page_id else {}
                 if (
                     not force
                     and changed_page_ids is not None
                     and pg_pdf.stem not in changed_page_ids
+                    and (
+                        on_page_exported is not None or existing_notes or pg_idx in legacy_positions
+                    )
                 ):
-                    logging.debug("Skipping unchanged page %d of '%s'", pg_idx, name)
+                    source = min(
+                        existing_notes,
+                        key=lambda path: (
+                            existing_notes[path][0] != pg_idx,
+                            not existing_notes[path][1],
+                            path,
+                        ),
+                        default=None,
+                    )
+                    if source is not None and existing_notes[source][0] != pg_idx:
+                        try:
+                            self._move_page_note(source, pg_idx)
+                        except OSError as exc:
+                            logging.error("Failed to move page %d of '%s': %s", pg_idx, name, exc)
+                            self.failed_pages += 1
                     if on_page_done:
                         on_page_done(pg_idx, total_pages, cached=True)
+                    continue
+
+                if on_page_exported is not None and not pg_pdf.exists():
+                    logging.error("Missing PDF for '%s' page %d", name, pg_idx)
+                    self.failed_pages += 1
                     continue
 
                 # Rasterise page to image
@@ -367,7 +494,8 @@ class MarkdownExporter:
                         doc = fitz.open(str(pg_pdf))
                         for fitz_page in doc:
                             pix = fitz_page.get_pixmap(dpi=150)
-                            dest = images_dir / f"page_{pg_idx:03d}.png"
+                            image_id = page_id or f"{pg_idx:03d}"
+                            dest = images_dir / f"page_{image_id}.png"
                             pix.save(str(dest))
                             page_image = dest
                         doc.close()
@@ -431,18 +559,22 @@ class MarkdownExporter:
                     page_num=pg_idx,
                     page_text=page_text,
                     page_image=page_image,
+                    page_id=page_id,
                 )
 
+                stem = f"{pg_idx:03d}"
                 if safe_title:
-                    md_path = notebook_dir / f"{pg_idx:03d} - {safe_title}.md"
-                else:
-                    md_path = notebook_dir / f"{pg_idx:03d}.md"
+                    stem += f" - {safe_title}"
                 try:
-                    with open(md_path, "w", encoding="utf-8") as fh:
-                        fh.write(md_content)
+                    self._write_page_note(
+                        notebook_dir, stem, md_content.encode(), set(existing_notes)
+                    )
                 except OSError as exc:
                     logging.error("Failed to write page %d of '%s': %s", pg_idx, name, exc)
                     self.failed_pages += 1
+                else:
+                    if on_page_exported is not None:
+                        on_page_exported(pg_pdf.stem)
 
                 if on_page_done:
                     on_page_done(pg_idx, total_pages)
@@ -461,6 +593,7 @@ class MarkdownExporter:
         converted_pages: Optional[Dict[str, List[Path]]] = None,
         page_filter: Optional[int] = None,
         updated_pages: Optional[Dict[str, set]] = None,
+        on_page_exported: Optional[Callable[[str, str], None]] = None,
     ) -> Tuple[int, int, List[Path]]:
         """Export all notebooks to Markdown.
 
@@ -559,17 +692,6 @@ class MarkdownExporter:
                             else:
                                 page_pdfs_list = sorted(pdfs_on_disk.values())
 
-                # Filter to specific page if requested
-                if page_filter and page_pdfs_list:
-                    if page_filter <= len(page_pdfs_list):
-                        page_pdfs_list = [page_pdfs_list[page_filter - 1]]
-                    else:
-                        logging.warning(
-                            "Page %d not found (notebook has %d pages)",
-                            page_filter,
-                            len(page_pdfs_list),
-                        )
-
                 def _on_page(
                     pg_num,
                     pg_total,
@@ -582,19 +704,19 @@ class MarkdownExporter:
                         logging.info("MD: %s (page %d/%d) [cached]", _nb_name, pg_num, pg_total)
                     else:
                         _oc[0] += 1
-                        desc = f"OCR page {_oc[0]} of {_total_ocr} ({_nb_name} page {pg_num})"
+                        counter = str(_oc[0])
+                        if _oc[0] <= _total_ocr:
+                            counter += f" of {_total_ocr}"
+                        desc = f"OCR page {counter} ({_nb_name} page {pg_num})"
                         progress.update(task, advance=1, description=desc)
-                        logging.info(
-                            "MD: OCR page %d of %d (%s page %d)",
-                            _oc[0],
-                            _total_ocr,
-                            _nb_name,
-                            pg_num,
-                        )
+                        logging.info("MD: %s", desc)
 
                 nb_changed_pages = None
-                if updated_pages and notebook["uuid"] in updated_pages:
-                    nb_changed_pages = updated_pages[notebook["uuid"]]
+                if updated_pages is not None:
+                    nb_changed_pages = updated_pages.get(notebook["uuid"], set())
+
+                def _page_exported(page_id, uuid=notebook["uuid"]):
+                    on_page_exported(uuid, page_id)
 
                 result = self.export_notebook(
                     notebook,
@@ -603,6 +725,8 @@ class MarkdownExporter:
                     page_pdfs=page_pdfs_list,
                     on_page_done=_on_page,
                     changed_page_ids=nb_changed_pages,
+                    page_filter=page_filter,
+                    on_page_exported=_page_exported if on_page_exported is not None else None,
                 )
                 # Ensure we advance the full count even if pages were fewer
                 remaining = nb_pages - (nb_pages if result else 0)

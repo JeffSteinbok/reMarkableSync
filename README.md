@@ -158,7 +158,7 @@ All commands read defaults from the saved config. CLI flags override config valu
 - `--cloud` — use the reMarkable Cloud API
 
 **Backup:**
-- `-p, --password` — SSH password (prompted if not saved)
+- `-p, --password` — SSH password (discouraged). Omit this option to use the system keyring or hidden password prompt.
 - `--skip-templates` — don't backup templates
 - `--force-backup` — re-download everything
 
@@ -170,13 +170,15 @@ All commands read defaults from the saved config. CLI flags override config valu
 
 **Markdown (md):**
 - `-V, --vault-dir PATH` — Markdown output directory
-- `--ai-provider` — `github` or `claude`
+- `--ai-provider` — `github`, `claude`, or `google`
 - `--ai-model` — override default model
 - `--ai-api-key` — API key (prefer keyring or env vars)
 - `--tags` — comma-separated frontmatter tags (default: `remarkable`)
 - `--no-images` — skip embedding page images
 - `--with-backup` / `--with-pdf` — include earlier pipeline stages
 - `--force-export` — re-export all notes
+
+When you run reMarkableSync without a subcommand and Markdown export is enabled, `reMarkable_AI_KEY` takes precedence over the saved key. If the environment variable is unset and Google is the configured provider, reMarkableSync reads the saved Google API key from the system keyring.
 
 **Watch:**
 - `-i, --interval N` — minutes between syncs (default: 30)
@@ -244,6 +246,7 @@ remarkable_id: xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
 notebook: Work
 folder: Work/Meetings
 page: 1
+remarkable_page_id: yyyyyyyy-yyyy-yyyy-yyyy-yyyyyyyyyyyy
 created: 2025-01-15
 ai_provider: GitHubModelsProvider
 ai_model: gpt-4o-mini
@@ -256,10 +259,12 @@ tags:
 - **Follow up** with Alice on the Q1 plan
 - Schedule review for next Friday
 
-![page 1](_images/page_001.png)
+![page 1](_images/page_yyyyyyyy-yyyy-yyyy-yyyy-yyyyyyyyyyyy.png)
 ```
 
 Page images are stored in a `_images/` subfolder next to the Markdown files.
+
+Exports from older versions are left in place. You can delete older duplicates by hand.
 
 ## Troubleshooting
 

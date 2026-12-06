@@ -200,7 +200,12 @@ def cli(ctx, log_level):
     default=Path("./remarkable_backup"),
     help="Directory to store backup files",
 )
-@click.option("--password", "-p", type=str, help="reMarkable SSH password")
+@click.option(
+    "--password",
+    "-p",
+    type=str,
+    help="Discouraged. Omit this option to use the system keyring or hidden password prompt.",
+)
 @add_log_level_option
 @click.option("--skip-templates", is_flag=True, help="Skip backing up template files")
 @click.option("--force", "-f", is_flag=True, help="Force backup all files (ignore sync status)")
@@ -293,7 +298,12 @@ def pdf(
     default=Path("./remarkable_backup"),
     help="Directory to store backup files",
 )
-@click.option("--password", "-p", type=str, help="reMarkable SSH password")
+@click.option(
+    "--password",
+    "-p",
+    type=str,
+    help="Discouraged. Omit this option to use the system keyring or hidden password prompt.",
+)
 @add_log_level_option
 @click.option("--skip-templates", is_flag=True, help="Skip backing up template files")
 @click.option("--force-backup", is_flag=True, help="Force backup all files")
@@ -358,7 +368,12 @@ def sync(
     default=None,
     help="Markdown output directory (default: from config)",
 )
-@click.option("--password", "-p", type=str, help="reMarkable SSH password")
+@click.option(
+    "--password",
+    "-p",
+    type=str,
+    help="Discouraged. Omit this option to use the system keyring or hidden password prompt.",
+)
 @add_log_level_option
 @click.option("--with-backup", is_flag=True, help="Also run tablet backup before export")
 @click.option("--with-pdf", is_flag=True, help="Also run PDF conversion before export")
@@ -919,10 +934,7 @@ def watch(
 
     from src.keyring_store import KEY_CLAUDE_API_KEY, KEY_GITHUB_TOKEN, get_secret
 
-    retry_failed_sync = False
-
     def run_once() -> int:
-        nonlocal retry_failed_sync
         # Reload config each cycle so edits apply without restarting watch.
         c = load_config()
         bdir = Path(c.get("backup_dir", "./remarkable_backup"))
@@ -946,15 +958,14 @@ def watch(
         if "ocr" in sync_actions and odir:
             from src.commands.pipeline import run_pipeline
 
-            result = run_pipeline(
+            return run_pipeline(
                 backup_dir=bdir,
                 output_dir=odir,
                 log_level=log_level,
                 skip_backup=False,
                 skip_convert=False,
                 force_backup=False,
-                force_convert=retry_failed_sync,
-                force_export=retry_failed_sync,
+                watch=True,
                 ai_provider=ai_provider or "github",
                 ai_model=c.get("ai_model", ""),
                 ai_api_key=ai_api_key,
@@ -966,8 +977,6 @@ def watch(
                 use_cloud=eff_use_cloud,
                 wifi_host=eff_wifi_host,
             )
-            retry_failed_sync = result != 0
-            return result
 
         from src.commands.sync_command import run_sync_command
 
@@ -977,6 +986,7 @@ def watch(
             skip_templates=False,
             force_backup=False,
             force_convert=False,
+            watch=True,
             host=host,
             use_wifi=eff_use_wifi,
             use_cloud=eff_use_cloud,
@@ -1173,14 +1183,6 @@ def main():
             ai_provider = cfg.get("ai_provider", "github")
             if ai_provider:
                 extra_args.extend(["--ai-provider", ai_provider])
-            from src.keyring_store import KEY_CLAUDE_API_KEY, KEY_GITHUB_TOKEN, get_secret
-
-            if ai_provider == "claude":
-                ai_token = get_secret(KEY_CLAUDE_API_KEY)
-            else:
-                ai_token = get_secret(KEY_GITHUB_TOKEN)
-            if ai_token:
-                extra_args.extend(["--ai-api-key", ai_token])
 
             sys.argv[1:1] = ["md", "--with-backup", "--with-pdf"] + extra_args
         else:
