@@ -202,7 +202,11 @@ class TestReMarkableConnectionConnect:
                 mock_socket_class.return_value = mock_sock
                 mock_sock.connect.side_effect = socket.error("fail")
 
-                conn = ReMarkableConnection(pre_sync_command="echo test")
+                conn = ReMarkableConnection(
+                    pre_sync_command="echo test",
+                    password="test_password",
+                    credential_store=InMemoryCredentialStore(),
+                )
                 conn.connect()
 
         mock_cmd.assert_called_once_with("echo test")
