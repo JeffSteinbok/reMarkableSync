@@ -23,7 +23,7 @@ import shutil
 import tempfile
 import warnings
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Callable, Dict, List, Optional
 
 # Import modular converter classes and registry
 from .converters import ConverterRegistry, get_default_registry
@@ -506,6 +506,9 @@ def convert_notebook(
     on_page_done: Optional[callable] = None,
     on_page_start: Optional[callable] = None,
     registry=None,
+    rendered_page_ids: Optional[set[str]] = None,
+    on_page_rendered: Optional[Callable[[str], None]] = None,
+    merge_baseline: Optional[Callable[[str], str]] = None,
 ) -> Dict:
     """Convert a notebook using appropriate tools for each file type.
 
@@ -631,6 +634,8 @@ def convert_notebook(
 
         def _needs_conversion(page_id: str) -> bool:
             """Check if a page needs (re-)conversion."""
+            if rendered_page_ids and page_id in rendered_page_ids:
+                return False
             if changed_page_ids is None:
                 return True  # No change info → convert all
             return page_id in changed_page_ids
@@ -720,6 +725,11 @@ def convert_notebook(
                 )
             if pdf:
                 page_pdfs.append(pdf)
+                if on_page_rendered is not None and not cached:
+                    if pdf.stem == page_id:
+                        on_page_rendered(page_id)
+                    else:
+                        results["failed_pages"].append(rm_file)
             if on_page_done:
                 on_page_done(cached=cached)
 
@@ -729,10 +739,19 @@ def convert_notebook(
                 on_page_start()
             cached_pdf = page_cache_dir / f"existing_{i+1:03d}.pdf"
             was_cached = False
-            if not cached_pdf.exists() or changed_page_ids is None:
+            needs_copy = (
+                _needs_conversion(cached_pdf.stem)
+                if on_page_rendered is not None
+                else changed_page_ids is None
+            )
+            if not cached_pdf.exists() or needs_copy:
                 if copy_existing_pdf(pdf_file, cached_pdf):
                     page_pdfs.append(cached_pdf)
                     results["pdfs_copied"] += 1
+                    if on_page_rendered is not None:
+                        on_page_rendered(cached_pdf.stem)
+                elif on_page_rendered is not None:
+                    results["failed_pages"].append(pdf_file)
             else:
                 page_pdfs.append(cached_pdf)
                 results["pdfs_copied"] += 1
@@ -755,6 +774,8 @@ def convert_notebook(
         if page_pdfs:
             final_pdf = output_notebook_dir / f"{safe_name}.pdf"
             pre_merge_hash = _hash_file(final_pdf)
+            if merge_baseline is not None:
+                pre_merge_hash = merge_baseline(pre_merge_hash)
 
             if merge_pdfs(page_pdfs, final_pdf):
                 results["output_files"].append(final_pdf)

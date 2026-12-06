@@ -21,7 +21,7 @@ import logging
 import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Callable, Dict, List, Optional, Tuple
 
 from .ocr.ocr_engine import OCREngine
 from .utils import sanitize_name
@@ -382,6 +382,7 @@ class MarkdownExporter:
         on_page_done: Optional[callable] = None,
         changed_page_ids: Optional[set] = None,
         page_filter: Optional[int] = None,
+        on_page_exported: Optional[Callable[[str], None]] = None,
     ) -> Optional[Path]:
         """Export a notebook as a folder with one Markdown file per page.
 
@@ -421,7 +422,7 @@ class MarkdownExporter:
             pages_to_process = [
                 (number, path, path.stem)
                 for number, path in enumerate(page_pdfs, start=1)
-                if path.exists()
+                if on_page_exported is not None or path.exists()
             ]
             if page_filter:
                 if 1 <= page_filter <= len(page_pdfs):
@@ -452,7 +453,9 @@ class MarkdownExporter:
                     not force
                     and changed_page_ids is not None
                     and pg_pdf.stem not in changed_page_ids
-                    and (existing_notes or pg_idx in legacy_positions)
+                    and (
+                        on_page_exported is not None or existing_notes or pg_idx in legacy_positions
+                    )
                 ):
                     source = min(
                         existing_notes,
@@ -471,6 +474,11 @@ class MarkdownExporter:
                             self.failed_pages += 1
                     if on_page_done:
                         on_page_done(pg_idx, total_pages, cached=True)
+                    continue
+
+                if on_page_exported is not None and not pg_pdf.exists():
+                    logging.error("Missing PDF for '%s' page %d", name, pg_idx)
+                    self.failed_pages += 1
                     continue
 
                 # Rasterise page to image
@@ -564,6 +572,9 @@ class MarkdownExporter:
                 except OSError as exc:
                     logging.error("Failed to write page %d of '%s': %s", pg_idx, name, exc)
                     self.failed_pages += 1
+                else:
+                    if on_page_exported is not None:
+                        on_page_exported(pg_pdf.stem)
 
                 if on_page_done:
                     on_page_done(pg_idx, total_pages)
@@ -582,6 +593,7 @@ class MarkdownExporter:
         converted_pages: Optional[Dict[str, List[Path]]] = None,
         page_filter: Optional[int] = None,
         updated_pages: Optional[Dict[str, set]] = None,
+        on_page_exported: Optional[Callable[[str, str], None]] = None,
     ) -> Tuple[int, int, List[Path]]:
         """Export all notebooks to Markdown.
 
@@ -703,6 +715,9 @@ class MarkdownExporter:
                 if updated_pages is not None:
                     nb_changed_pages = updated_pages.get(notebook["uuid"], set())
 
+                def _page_exported(page_id, uuid=notebook["uuid"]):
+                    on_page_exported(uuid, page_id)
+
                 result = self.export_notebook(
                     notebook,
                     pdf_path,
@@ -711,6 +726,7 @@ class MarkdownExporter:
                     on_page_done=_on_page,
                     changed_page_ids=nb_changed_pages,
                     page_filter=page_filter,
+                    on_page_exported=_page_exported if on_page_exported is not None else None,
                 )
                 # Ensure we advance the full count even if pages were fewer
                 remaining = nb_pages - (nb_pages if result else 0)

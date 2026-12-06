@@ -19,7 +19,7 @@ import json
 import logging
 import os
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
 import paramiko
 from scp import SCPException
@@ -209,6 +209,7 @@ class ReMarkableBackup:  # pylint: disable=too-many-instance-attributes
 
     def _do_backup_files(
         self,
+        on_updated: Optional[Callable[[Set[str], Dict[str, Optional[Set[str]]]], None]] = None,
     ) -> Tuple[bool, Set[str], Dict[str, Set[str]]]:  # pylint: disable=too-many-branches
         """Backup files from reMarkable tablet. Assumes connection is already open."""
         logging.info("Starting file backup...")
@@ -273,6 +274,7 @@ class ReMarkableBackup:  # pylint: disable=too-many-instance-attributes
 
             # Track which notebooks have been updated
             updated_notebooks = set()
+            updated_pdf_notebooks = set()
             # Track which specific pages changed per notebook
             updated_pages: Dict[str, Set[str]] = {}
 
@@ -324,6 +326,8 @@ class ReMarkableBackup:  # pylint: disable=too-many-instance-attributes
                                 if notebook_uuid not in updated_pages:
                                     updated_pages[notebook_uuid] = set()
                                 updated_pages[notebook_uuid].add(page_id)
+                            elif on_updated is not None and local_path.suffix == ".pdf":
+                                updated_pdf_notebooks.add(notebook_uuid)
 
                         progress.update(task, advance=1, description=local_path.name[:40])
                         logging.info(
@@ -337,7 +341,13 @@ class ReMarkableBackup:  # pylint: disable=too-many-instance-attributes
                         print_error(f"  ERR - Failed to download {remote_file['path']}: {e}")
                         progress.update(task, advance=1)
 
-            # Save metadata
+            # Queue downstream work before the backup metadata marks it as up to date.
+            if on_updated is not None:
+                pending_pages = {
+                    uuid: None if uuid in updated_pdf_notebooks else updated_pages.get(uuid, set())
+                    for uuid in updated_notebooks
+                }
+                on_updated(updated_notebooks, pending_pages)
             self.metadata.save()
 
             if updated_notebooks:
@@ -482,6 +492,7 @@ class ReMarkableBackup:  # pylint: disable=too-many-instance-attributes
         force_convert_all: bool = False,
         convert_to_pdf: bool = False,
         backup_templates: bool = True,
+        on_updated: Optional[Callable[[Set[str], Dict[str, Optional[Set[str]]]], None]] = None,
     ) -> Tuple[bool, Set[str], Dict[str, Set[str]]]:
         """Run complete backup process with optional PDF conversion.
 
@@ -489,6 +500,7 @@ class ReMarkableBackup:  # pylint: disable=too-many-instance-attributes
             force_convert_all: If True, convert all notebooks to PDF regardless of sync status
             convert_to_pdf: If True, automatically convert notebooks to PDF using hybrid converter
             backup_templates: If True, backup template files from the tablet (default: True)
+            on_updated: Record downloaded notebook changes before saving sync metadata.
 
         Returns:
             Tuple of (success, updated_notebook_uuids, updated_pages)
@@ -502,7 +514,7 @@ class ReMarkableBackup:  # pylint: disable=too-many-instance-attributes
         updated_pages: Dict[str, Set[str]] = {}
 
         try:
-            success, updated_notebook_uuids, updated_pages = self._do_backup_files()
+            success, updated_notebook_uuids, updated_pages = self._do_backup_files(on_updated)
             if not success:
                 return False, set(), {}
 

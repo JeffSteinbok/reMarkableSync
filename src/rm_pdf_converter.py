@@ -15,7 +15,7 @@ This module provides:
 
 import logging
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Callable, Dict, List, Optional, Tuple
 
 from .hybrid_converter import convert_notebook, find_notebooks, organize_notebooks_by_structure
 from .template_renderer import TemplateRenderer
@@ -31,6 +31,10 @@ def run_conversion(
     updated_uuids: Optional[set] = None,
     updated_pages: Optional[dict] = None,
     folder_filter: Optional[list] = None,
+    on_notebook_converted: Optional[Callable[[str, List[Path], bool], None]] = None,
+    rendered_pages: Optional[Dict[str, List[str]]] = None,
+    on_page_rendered: Optional[Callable[[str, str], None]] = None,
+    merge_baseline: Optional[Callable[[str, str], str]] = None,
 ) -> Tuple[bool, Dict[str, List[Path]], List[Path]]:
     """Run PDF conversion on backed up notebooks.
 
@@ -43,6 +47,10 @@ def run_conversion(
         updated_uuids: Set of notebook UUIDs to convert. When None, all are converted.
         updated_pages: Dict mapping notebook UUID to set of changed page IDs
         folder_filter: List of top-level folder names to include.
+        on_notebook_converted: Checkpoint a merged notebook with its ordered pages and change flag.
+        rendered_pages: Mapping of notebook UUIDs to page IDs already rendered for this update.
+        on_page_rendered: Checkpoint a newly rendered page by notebook UUID and page ID.
+        merge_baseline: Preserve the pre-merge digest across retries for a pending notebook.
 
     Returns:
         Tuple of (success: bool, converted: dict).  ``converted`` maps
@@ -111,7 +119,7 @@ def run_conversion(
 
     if not notebooks:
         logging.warning("No convertible notebooks found")
-        return False, {}, []
+        return on_notebook_converted is not None, {}, []
 
     # Apply sample limit if specified
     if sample and sample > 0:
@@ -188,6 +196,23 @@ def run_conversion(
 
             progress.update(task, description=f"{nb_name} (page 1 of {nb_total})")
 
+            uuid = notebook["uuid"]
+
+            def _page_rendered(page_id, notebook_uuid=uuid):
+                on_page_rendered(notebook_uuid, page_id)
+
+            render_callbacks = {}
+            if on_page_rendered is not None:
+                render_callbacks = {
+                    "rendered_page_ids": set((rendered_pages or {}).get(uuid, [])),
+                    "on_page_rendered": _page_rendered,
+                }
+            if merge_baseline is not None:
+
+                def _merge_baseline(digest, notebook_uuid=uuid):
+                    return merge_baseline(notebook_uuid, digest)
+
+                render_callbacks["merge_baseline"] = _merge_baseline
             try:
                 notebook_changed_pages = None
                 if updated_pages is not None:
@@ -201,6 +226,7 @@ def run_conversion(
                     changed_page_ids=notebook_changed_pages,
                     on_page_done=_on_page_done,
                     on_page_start=_on_page_start,
+                    **render_callbacks,
                 )
 
                 pdf_outputs = [
@@ -226,6 +252,13 @@ def run_conversion(
                 failed += 1
                 logging.exception("PDF conversion failed for notebook %s", notebook["name"])
                 print_error(f"  ERR - Failed to convert {notebook['name']}: {e}")
+                continue
+            if (
+                on_notebook_converted is not None
+                and not results.get("failed_pages")
+                and pdf_outputs
+            ):
+                on_notebook_converted(uuid, page_pdfs, results.get("pdf_changed", True))
 
     print(f"  Conversion complete: {successful}/{len(notebooks)} notebooks converted")
     return successful > 0 and failed == 0, converted, merged_pdfs
