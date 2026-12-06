@@ -70,7 +70,15 @@ def run_pipeline(
 
     Returns:
         Exit code (0 for success, 1 for failure).
+
+    Raises:
+        ValueError: If watch is combined with forced conversion or export.
     """
+    if watch and (force_convert or force_export):
+        raise ValueError(
+            "Watch mode requires incremental conversion and export (disable force flags)"
+        )
+
     import time as _time
 
     from ..config import get_log_dir, load_config
