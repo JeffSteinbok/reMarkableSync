@@ -1,7 +1,7 @@
 """Tests for the Markdown exporter."""
 
 from pathlib import Path
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 from src.pdf_md_converter import MarkdownExporter, _file_hash
 from src.utils import sanitize_name
@@ -60,10 +60,9 @@ def test_reexport_replaces_previous_title_and_preserves_unrelated_notes(tmp_path
     assert unrelated.read_text(encoding="utf-8") == "My notes"
 
 
-def test_reorder_reexports_unchanged_pages_without_duplicates(tmp_path):
-    first = tmp_path / "page-a.pdf"
-    second = tmp_path / "page-b.pdf"
-    for pdf in (first, second):
+def test_reorder_and_insert_only_transcribes_the_new_page(tmp_path):
+    first, second, inserted = [tmp_path / f"page-{letter}.pdf" for letter in "abc"]
+    for pdf in (first, second, inserted):
         _write_dummy_pdf(pdf)
     notebook = _make_notebook("Note", "notebook-a")
     ocr = MagicMock()
@@ -71,33 +70,110 @@ def test_reorder_reexports_unchanged_pages_without_duplicates(tmp_path):
     ocr.ai_provider.cleanup_text.side_effect = [
         "# Same title\nFirst body",
         "# Same title\nSecond body",
-        "# Same title\nSecond body",
-        "# Same title\nFirst body",
+        "# Inserted title\nNew body",
     ]
     exporter = MarkdownExporter(tmp_path / "out", tmp_path, ocr_engine=ocr, embed_images=False)
-
     folder = exporter.export_notebook(notebook, first, page_pdfs=[first, second])
-    exporter.export_notebook(notebook, first, page_pdfs=[second, first], changed_page_ids=set())
+    note = folder / "002 - Same title.md"
+    edited = note.read_bytes().replace(b"Second body", b"Second body\r\nMy edit")
+    note.write_bytes(edited)
+    ocr.reset_mock()
 
-    by_position = {path.name[:3]: path.read_text(encoding="utf-8") for path in folder.glob("*.md")}
-    assert len(list(folder.glob("*.md"))) == 2
-    assert "Second body" in by_position["001"]
-    assert "First body" in by_position["002"]
+    exported, skipped, _ = exporter.export_all(
+        [notebook],
+        tmp_path,
+        converted_pages={"notebook-a": [second, inserted, first]},
+        updated_pages={"notebook-a": {inserted.stem}},
+    )
+
+    assert (exported, skipped) == (1, 0)
+    ocr.ai_provider.transcribe_handwriting.assert_called_once()
+    assert ocr.pdf_to_images.call_args.args[0] == inserted
+    assert {path.name[:3] for path in folder.glob("*.md")} == {"001", "002", "003"}
+    assert len(list(folder.glob("*.md"))) == 3
+    moved = next(folder.glob("001 - *.md"))
+    assert moved.read_bytes() == edited.replace(b"\npage: 2\n", b"\npage: 1\n")
+    assert "First body" in (folder / "003 - Same title.md").read_text(encoding="utf-8")
+
+    ocr.reset_mock()
+    exported, skipped, _ = exporter.export_all(
+        [notebook],
+        tmp_path,
+        converted_pages={"notebook-a": [first, inserted, second]},
+        updated_pages={},
+    )
+
+    assert (exported, skipped) == (1, 0)
+    ocr.ai_provider.transcribe_handwriting.assert_not_called()
+    moved = next(folder.glob("003 - *.md"))
+    assert moved.read_bytes() == edited.replace(b"\npage: 2\n", b"\npage: 3\n")
 
 
-def test_incremental_export_replaces_legacy_notes_at_the_same_position(tmp_path):
+def test_incremental_export_preserves_unchanged_legacy_notes(tmp_path):
+    pages = [tmp_path / f"page-{letter}.pdf" for letter in "abc"]
+    for pdf in pages:
+        _write_dummy_pdf(pdf)
+    notebook = _make_notebook("Note", "notebook-a")
+    ocr = MagicMock()
+    ocr.pdf_to_images.return_value = [tmp_path / "image.png"]
+    ocr.ai_provider.cleanup_text.return_value = "# Updated title"
+    exporter = MarkdownExporter(tmp_path / "out", tmp_path, ocr_engine=ocr, embed_images=False)
+    folder = exporter.output_dir / "Note"
+    folder.mkdir()
+    legacy_notes = {}
+    for position in range(1, 4):
+        path = folder / f"{position:03d} - Old title.md"
+        content = (
+            f"---\nsource: reMarkable\nremarkable_id: notebook-a\npage: {position}\n---\n"
+            f"Old body {position}\nMy edit\n"
+        ).encode()
+        path.write_bytes(content)
+        legacy_notes[path] = content
+
+    exporter.export_notebook(notebook, pages[0], page_pdfs=pages, changed_page_ids={pages[0].stem})
+
+    ocr.ai_provider.transcribe_handwriting.assert_called_once()
+    assert ocr.pdf_to_images.call_args.args[0] == pages[0]
+    assert not (folder / "001 - Old title.md").exists()
+    for path, content in list(legacy_notes.items())[1:]:
+        assert path.read_bytes() == content
+
+
+def test_inserting_a_page_preserves_an_unidentified_legacy_note_at_that_position(tmp_path):
+    first, inserted = [tmp_path / f"page-{letter}.pdf" for letter in "ab"]
+    for pdf in (first, inserted):
+        _write_dummy_pdf(pdf)
+    notebook = _make_notebook("Note", "notebook-a")
+    exporter = MarkdownExporter(tmp_path / "out", tmp_path, embed_images=False)
+    folder = exporter.export_notebook(notebook, first)
+    legacy = folder / "001.md"
+    edited = legacy.read_bytes() + b"My edit"
+    legacy.write_bytes(edited)
+
+    exporter.export_notebook(
+        notebook, first, page_pdfs=[inserted, first], changed_page_ids={inserted.stem}
+    )
+
+    assert legacy.read_bytes() == edited
+    assert "remarkable_page_id: page-b" in (folder / "001 - Page (1).md").read_text(
+        encoding="utf-8"
+    )
+
+
+def test_failed_note_replacement_preserves_previous_file_and_cleans_staging(tmp_path):
     pdf = tmp_path / "page-a.pdf"
     _write_dummy_pdf(pdf)
     notebook = _make_notebook("Note", "notebook-a")
     exporter = MarkdownExporter(tmp_path / "out", tmp_path, embed_images=False)
-    folder = exporter.export_notebook(notebook, pdf)
-    legacy = folder / "001 - Old title.md"
-    (folder / "001.md").rename(legacy)
+    folder = exporter.export_notebook(notebook, pdf, page_pdfs=[pdf])
+    previous = folder / "001.md"
+    content = previous.read_bytes()
 
-    exporter.export_notebook(notebook, pdf, page_pdfs=[pdf], changed_page_ids=set())
+    with patch.object(Path, "replace", side_effect=OSError("replace failed")):
+        assert exporter.export_notebook(notebook, pdf, force=True, page_pdfs=[pdf]) is None
 
-    assert sorted(path.name for path in folder.glob("*.md")) == ["001.md"]
-    assert "remarkable_page_id: page-a" in (folder / "001.md").read_text(encoding="utf-8")
+    assert previous.read_bytes() == content
+    assert list(folder.iterdir()) == [previous]
 
 
 def test_filtered_export_preserves_the_page_position(tmp_path):

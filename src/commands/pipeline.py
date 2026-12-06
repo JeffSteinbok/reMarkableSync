@@ -278,7 +278,7 @@ def run_pipeline(
             force=force_export,
             converted_pages=converted_pages,
             page_filter=page_filter,
-            updated_pages=updated_pages,
+            updated_pages=None if skip_backup else updated_pages,
         )
         write_manifest(backup_dir.parent / "updated_md.txt", sorted(exported_dirs), "updated_md")
         if exporter.failed_pages:
