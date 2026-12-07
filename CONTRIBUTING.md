@@ -26,7 +26,7 @@ Thank you for your interest in contributing to RemarkableSync! This document pro
 
 4. **Run the tool in development mode:**
    ```bash
-   python RemarkableSync.py --help
+   python reMarkableSync.py --help
    ```
 
 ## Development Guidelines
@@ -127,7 +127,7 @@ RemarkableSync/
 │   └── utils/          # Utility functions
 ├── tests/              # Test files
 ├── release/            # Release and distribution documentation
-└── RemarkableSync.py   # Main entry point
+└── reMarkableSync.py   # Main entry point
 ```
 
 ## Building Executables

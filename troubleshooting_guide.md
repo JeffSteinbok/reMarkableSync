@@ -1,106 +1,24 @@
-# ReMarkable Backup Troubleshooting Guide
+# Troubleshoot connections
 
-## Current Issue
-The backup tool can reach your ReMarkable tablet (ping works, port 22 is open), but SSH connections are being rejected or closed immediately.
+## USB
 
-## Common Causes and Solutions
+1. Check that the tablet is awake and that you're using a USB cable that supports data. If possible, connect it directly to your computer.
+2. Confirm that SSH access is available on your device. See [Device Compatibility](README.md#device-compatibility) for setup requirements.
+3. Run `ping 10.11.99.1` to check whether your computer can reach the tablet. If it cannot, check that the USB network adapter is present and try a different cable or port.
+4. Test SSH directly. Use the SSH password shown in the tablet's settings.
 
-### 1. SSH Password Issues
-**Problem**: Incorrect SSH password
-**Solution**: 
-- Double-check the password from Settings → Help → Copyright and licenses → GPLv3 Compliance
-- Make sure you're copying the EXACT password (case-sensitive)
-- The password changes if you factory reset the tablet
+   ```bash
+   ssh -v -o ConnectTimeout=10 root@10.11.99.1
+   ```
 
-### 2. ReMarkable OS Version
-**Problem**: Different ReMarkable OS versions have different SSH configurations
-**Solutions**:
-- **ReMarkable 1**: SSH should work out of the box
-- **ReMarkable 2 (older firmware)**: SSH available immediately
-- **ReMarkable 2 (newer firmware)**: May need manual SSH enablement
+A timeout points to a connection problem. If SSH reaches the password prompt but rejects the password, verify it on the tablet and run `reMarkableSync config` to update the saved credential.
 
-### 3. SSH Service Not Running
-**Problem**: SSH daemon not started or crashed
-**Solutions**:
-- Restart your ReMarkable tablet (hold power button for 15 seconds, then restart)
-- Wait 2-3 minutes after restart before trying to connect
-- Try connecting while tablet is at the home screen (not sleeping)
+## Wi-Fi
 
-### 4. Network Configuration Issues
-**Problem**: USB network interface not properly configured
-**Solutions**:
-- Try a different USB cable
-- Try a different USB port on your computer
-- Restart both tablet and computer
-- Check Windows network adapters for ReMarkable interface
+Follow the [Wi-Fi setup steps](README.md#wi-fi-connection) to enable SSH over Wi-Fi. Connect the tablet and computer to the same network. If discovery fails, enter the tablet's current IP address in the wizard or pass it with `--wifi-host`.
 
-### 5. Firewall/Antivirus Blocking
-**Problem**: Windows firewall or antivirus blocking SSH
-**Solutions**:
-- Temporarily disable Windows firewall
-- Add exception for SSH (port 22) to 10.11.99.1
-- Check antivirus settings
+## Cloud
 
-## Manual Testing Steps
+Cloud mode uses a device pairing code instead of SSH. See [Cloud Connection](README.md#cloud-connection) to set up or repeat pairing.
 
-### Step 1: Verify Basic Connectivity
-```bash
-ping 10.11.99.1
-```
-Should reply with `bytes=32 time=1ms TTL=64`
-
-### Step 2: Check Network Interface
-```bash
-ipconfig
-```
-Should show an interface with IP `10.11.99.2` (your computer) connecting to ReMarkable's `10.11.99.1`
-
-### Step 3: Test SSH Port
-```bash
-telnet 10.11.99.1 22
-```
-Should connect (shows SSH service is listening)
-
-### Step 4: Try SSH with Verbose Output
-```bash
-ssh -vvv -o ConnectTimeout=10 root@10.11.99.1
-```
-This will show detailed connection info to help diagnose the issue
-
-## Alternative Solutions
-
-### Option 1: Enable SSH on ReMarkable (if disabled)
-Some ReMarkable tablets may have SSH disabled by default:
-1. Connect via USB
-2. Try accessing the web interface at `http://10.11.99.1`
-3. Look for SSH settings or developer mode
-
-### Option 2: Try Different Connection Methods
-- **SFTP**: Try connecting with an SFTP client like WinSCP
-- **Web Interface**: Check if `http://10.11.99.1` provides file access
-- **ReMarkable Cloud**: Use official cloud sync as alternative
-
-### Option 3: Use Third-Party Tools
-- **reMarkable Connection Utility**: GUI tool that might handle connection issues better
-- **rmapi**: Command-line tool that works with ReMarkable cloud API
-
-## Current Network Status
-Based on diagnostics:
-- ✅ Tablet is reachable (ping works)
-- ✅ USB network interface detected
-- ✅ SSH port 22 is open
-- ❌ SSH banner exchange fails (connection closed)
-
-This pattern typically indicates either:
-1. Wrong SSH password
-2. SSH service restarting/unstable
-3. Firewall blocking the connection after initial handshake
-
-## Next Steps to Try
-
-1. **Restart ReMarkable tablet** (most common fix)
-2. **Wait 2-3 minutes** after restart
-3. **Verify password** from tablet settings again
-4. **Try the backup tool again**
-
-If none of these work, the tablet may need SSH to be manually enabled or there may be a firmware-specific issue.
+If the problem persists, [capture a debug log](docs/debug-logs.md) and redact private details before sharing it.
