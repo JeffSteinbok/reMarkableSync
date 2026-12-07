@@ -147,6 +147,7 @@ class TestConnectionFailureMessage:
             result = conn.connect()
 
         assert result is False
+        assert conn.tablet_unreachable is False
         mock_print_error.assert_called_once()
         # The single message should mention the host and give actionable advice
         msg = mock_print_error.call_args[0][0]
@@ -177,6 +178,7 @@ class TestConnectionFailureMessage:
             result = conn.connect()
 
         assert result is False
+        assert conn.tablet_unreachable is True
 
     def test_paramiko_transport_log_level_is_critical(self):
         """paramiko.transport logger should be silenced at CRITICAL level after setup_logging."""
