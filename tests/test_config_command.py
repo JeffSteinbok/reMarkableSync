@@ -528,3 +528,17 @@ def test_main_without_config_requires_running_config_first(capsys, tmp_path):
     assert "No configuration found." in err
     assert "Run: reMarkableSync config" in err
     mock_cli.assert_not_called()
+
+
+@pytest.mark.parametrize("folders", [[], ["Work", "Personal"]])
+def test_cloud_folder_choices_include_root_only_when_folders_exist(folders):
+    from src.commands.config_command import _get_cloud_folder_choices
+
+    with patch("src.backup.cloud_connection.ReMarkableCloudConnection") as connection:
+        cloud = connection.return_value
+        cloud.list_top_level_folders.return_value = folders
+
+        choices = _get_cloud_folder_choices()
+
+    assert [choice["value"] for choice in choices] == (["(Root)", *folders] if folders else [])
+    cloud.disconnect.assert_called_once()

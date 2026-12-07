@@ -9,37 +9,40 @@ import tempfile
 from pathlib import Path
 
 import pytest
+from reportlab.pdfgen import canvas
 
 from tests.mock_ai_provider import MockAIProvider
+
+
+@pytest.fixture
+def sample_pdf(tmp_path):
+    pdf_path = tmp_path / "sample_test.pdf"
+    pdf = canvas.Canvas(str(pdf_path), pagesize=(360, 240))
+    pdf.drawString(36, 180, "Buy groceries")
+    pdf.drawString(36, 160, "Call dentist")
+    pdf.save()
+    return pdf_path
 
 
 class TestOCREngine:
     """Tests for OCREngine with mocked AI."""
 
-    def test_pdf_to_images_pymupdf(self):
+    def test_pdf_to_images_pymupdf(self, sample_pdf):
         """PyMuPDF renders a test PDF to PNG images."""
         from src.ocr.ocr_engine import OCREngine
 
         engine = OCREngine(image_dpi=72)
-        pdf_path = Path("tests/fixtures/sample_test.pdf")
-        if not pdf_path.exists():
-            pytest.skip("sample_test.pdf not generated yet")
-
         with tempfile.TemporaryDirectory() as tmp:
-            images = engine.pdf_to_images(pdf_path, Path(tmp))
+            images = engine.pdf_to_images(sample_pdf, Path(tmp))
             assert len(images) >= 1
             for img in images:
                 assert img.exists()
                 assert img.suffix == ".png"
                 assert img.stat().st_size > 100
 
-    def test_extract_text_with_mock_ai(self):
+    def test_extract_text_with_mock_ai(self, sample_pdf):
         """Full pipeline: PDF → images → mock AI → text output."""
         from src.ocr.ocr_engine import OCREngine
-
-        pdf_path = Path("tests/fixtures/sample_test.pdf")
-        if not pdf_path.exists():
-            pytest.skip("sample_test.pdf not generated yet")
 
         mock_provider = MockAIProvider(
             transcription="- Buy groceries\n- Call dentist",
@@ -47,7 +50,7 @@ class TestOCREngine:
         )
         engine = OCREngine(ai_provider=mock_provider, use_ai=True)
 
-        raw, processed = engine.extract_text(pdf_path, notebook_name="Shopping List")
+        raw, processed = engine.extract_text(sample_pdf, notebook_name="Shopping List")
 
         # With chunking, raw text may be repeated per chunk
         assert "- Buy groceries" in raw
@@ -57,35 +60,26 @@ class TestOCREngine:
         assert mock_provider.transcribe_call_count >= 1
         assert mock_provider.cleanup_call_count == 1
 
-    def test_extract_text_ai_unavailable_falls_through(self):
-        """When AI returns empty, engine falls back (no crash)."""
+    def test_extract_text_returns_empty_when_ai_returns_empty(self, sample_pdf):
+        """Empty transcription produces no text and skips cleanup."""
         from src.ocr.ocr_engine import OCREngine
-
-        pdf_path = Path("tests/fixtures/sample_test.pdf")
-        if not pdf_path.exists():
-            pytest.skip("sample_test.pdf not generated yet")
 
         # Provider that returns empty transcription
         mock_provider = MockAIProvider(transcription="")
         engine = OCREngine(ai_provider=mock_provider, use_ai=True)
 
-        raw, processed = engine.extract_text(pdf_path, notebook_name="Empty")
-        # Should not crash — falls through to pytesseract (which may also be unavailable)
-        # In that case both are empty strings
-        assert isinstance(raw, str)
-        assert isinstance(processed, str)
+        raw, processed = engine.extract_text(sample_pdf, notebook_name="Empty")
+        assert (raw, processed) == ("", "")
+        assert mock_provider.transcribe_call_count >= 1
+        assert mock_provider.cleanup_call_count == 0
 
-    def test_mock_provider_records_image_paths(self):
+    def test_mock_provider_records_image_paths(self, sample_pdf):
         """Mock provider records which images were sent for transcription."""
         from src.ocr.ocr_engine import OCREngine
 
-        pdf_path = Path("tests/fixtures/sample_test.pdf")
-        if not pdf_path.exists():
-            pytest.skip("sample_test.pdf not generated yet")
-
         mock_provider = MockAIProvider()
         engine = OCREngine(ai_provider=mock_provider, use_ai=True)
-        engine.extract_text(pdf_path)
+        engine.extract_text(sample_pdf)
 
         # Should have been called with at least one PNG path (may be chunked)
         assert mock_provider.transcribe_call_count >= 1
