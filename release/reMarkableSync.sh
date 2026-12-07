@@ -1,17 +1,12 @@
 #!/bin/bash
 
-# reMarkableSync Launch Script for macOS
-# Automatically removes Gatekeeper quarantine flag and launches the application
-
-# Get the directory where this script is located
+# Resolve the bundle relative to this launcher, even when run from elsewhere.
 SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
+BUNDLE_DIR="$SCRIPT_DIR/reMarkableSync"
+EXECUTABLE="$BUNDLE_DIR/RemarkableSync"
 
-# Remove quarantine flag from the executable (handles Gatekeeper)
 echo "Preparing reMarkableSync..."
-xattr -cr "$SCRIPT_DIR/reMarkableSync" 2>/dev/null
+xattr -cr "$BUNDLE_DIR" 2>/dev/null
+chmod +x "$EXECUTABLE" 2>/dev/null
 
-# Make sure the executable has execute permissions
-chmod +x "$SCRIPT_DIR/reMarkableSync" 2>/dev/null
-
-# Launch the application with any arguments passed to this script
-"$SCRIPT_DIR/reMarkableSync" "$@"
+exec "$EXECUTABLE" "$@"
