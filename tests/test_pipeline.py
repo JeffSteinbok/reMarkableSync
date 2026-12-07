@@ -176,6 +176,11 @@ def test_watch_resumes_only_unfinished_pages_after_disconnect(tmp_path, monkeypa
     assert rendered == {"first": 1, "second": 1, "third": 1, "complete": 1}
     assert transcribed == {"Done (page 1)": 1}
 
+    for stage in ("notebooks", "pdf_pages", "pdfs", "md"):
+        manifest_name = f"updated_{stage}.txt"
+        assert (backup_dir / manifest_name).is_file()
+        assert not (backup_dir.parent / manifest_name).exists()
+
     pending_path = backup_dir / "pending.json"
     pending_before_offline = pending_path.read_bytes()
     connection = offline
