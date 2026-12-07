@@ -232,10 +232,10 @@ class TestReMarkableBackupResolveUUIDs:
         (cached_pages / "cached.rm").write_bytes(b"version=6")
 
         assert backup._resolve_allowed_uuids() == {root}
-        assert backup._do_backup_files()[0]
+        assert backup._do_backup_files(force=False)[0]
         assert list(cached_pages.iterdir()) == [cached_pages / "cached.rm"]
         assert not find_notebooks(backup.backup_dir)
-        assert backup._do_backup_files()[1] == set()
+        assert backup._do_backup_files(force=False)[1] == set()
 
 
 class TestCredentialStoreIntegration:
@@ -287,7 +287,7 @@ class TestReMarkableBackupDoBackup:
             config={"folders": []},
         )
 
-        success, updated_uuids, updated_pages = backup._do_backup_files()
+        success, updated_uuids, updated_pages = backup._do_backup_files(force=False)
 
         assert success is True
         # Should have downloaded some files
@@ -306,7 +306,7 @@ class TestReMarkableBackupDoBackup:
             config={"folders": []},
         )
 
-        success, updated_uuids, updated_pages = backup._do_backup_files()
+        success, updated_uuids, updated_pages = backup._do_backup_files(force=False)
 
         assert success is True
         # Should track which notebooks were updated
@@ -325,12 +325,12 @@ class TestReMarkableBackupDoBackup:
         )
 
         # First backup
-        success1, updated1, _ = backup._do_backup_files()
+        success1, updated1, _ = backup._do_backup_files(force=False)
         assert success1 is True
         first_count = len(updated1)
 
         # Second backup - should detect files are up to date
-        success2, updated2, _ = backup._do_backup_files()
+        success2, updated2, _ = backup._do_backup_files(force=False)
         assert success2 is True
         # Should have fewer or zero updates
         assert len(updated2) <= first_count
@@ -350,6 +350,17 @@ class TestReMarkableBackupDoBackup:
         assert success is True
         # Connection should be disconnected after backup
         assert mock_conn._connected is False
+
+    @pytest.mark.parametrize("stage_name", ["_do_backup_files", "_do_backup_templates"])
+    def test_backup_stage_requires_explicit_force(self, tmp_path, stage_name):
+        connection = MockConnection()
+        connection.connect()
+        backup = ReMarkableBackup(
+            backup_dir=tmp_path, connection=connection, config={"folders": []}
+        )
+
+        with pytest.raises(TypeError, match="required keyword-only argument: 'force'"):
+            getattr(backup, stage_name)()
 
     def test_force_downloads_all_up_to_date_notebook_files(self, tmp_path):
         connection = MockConnection()
@@ -390,7 +401,7 @@ class TestBackupErrorPaths:
             config={"folders": []},
         )
 
-        success, updated, pages = backup._do_backup_files()
+        success, updated, pages = backup._do_backup_files(force=False)
 
         assert success is True
         assert len(updated) == 0
@@ -413,7 +424,7 @@ class TestBackupErrorPaths:
             config={"folders": []},
         )
 
-        success, _, _ = backup._do_backup_files()
+        success, _, _ = backup._do_backup_files(force=False)
 
         assert success is True
         assert local_file.read_text() == '{"visibleName": "Keep me"}'
@@ -430,7 +441,7 @@ class TestBackupErrorPaths:
             config={"folders": []},
         )
 
-        success, updated, pages = backup._do_backup_files()
+        success, updated, pages = backup._do_backup_files(force=False)
 
         assert success is True
 
@@ -467,7 +478,7 @@ class TestBackupErrorPaths:
         )
 
         # Should not crash, continues despite error
-        success, _, _ = backup._do_backup_files()
+        success, _, _ = backup._do_backup_files(force=False)
         # It may return True because it continues after errors
         assert isinstance(success, bool)
 
@@ -507,7 +518,7 @@ class TestBackupErrorPaths:
         )
 
         # Should not crash on corrupt metadata
-        success, _, _ = backup._do_backup_files()
+        success, _, _ = backup._do_backup_files(force=False)
         assert isinstance(success, bool)
 
 
@@ -567,7 +578,7 @@ class TestTemplateBackup:
             config={"folders": []},
         )
 
-        success = backup._do_backup_templates()
+        success = backup._do_backup_templates(force=False)
 
         assert success is True
         # Templates should be downloaded
@@ -607,7 +618,7 @@ class TestTemplateBackup:
             config={"folders": []},
         )
 
-        success = backup._do_backup_templates()
+        success = backup._do_backup_templates(force=False)
         assert success is True
 
     def test_run_backup_with_templates(self, tmp_path):
@@ -640,7 +651,7 @@ class TestFindNotebooks:
         )
 
         # First do a backup to populate local files
-        backup._do_backup_files()
+        backup._do_backup_files(force=False)
 
         # Now find notebooks
         notebooks = backup.find_notebooks()
