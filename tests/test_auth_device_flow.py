@@ -3,12 +3,14 @@
 from unittest.mock import MagicMock, patch
 
 import pytest
+import requests
 
 from remarkablesync.auth.github_device_flow import (
     CLIENT_ID,
     DEVICE_CODE_URL,
     TOKEN_URL,
     device_flow_authenticate,
+    exchange_for_copilot_token,
     poll_for_token,
     request_device_code,
 )
@@ -37,6 +39,7 @@ class TestRequestDeviceCode:
             DEVICE_CODE_URL,
             data={"client_id": CLIENT_ID, "scope": "read:user"},
             headers={"Accept": "application/json"},
+            timeout=15,
         )
         assert result["device_code"] == "dc-123"
         assert result["user_code"] == "ABCD-1234"
@@ -146,12 +149,51 @@ class TestPollForToken:
             with patch("remarkablesync.auth.github_device_flow.time.sleep"):
                 # Use a very short expires_in and patch time to simulate timeout
                 with patch(
-                    "remarkablesync.auth.github_device_flow.time.time", side_effect=[0, 0, 1000]
+                    "remarkablesync.auth.github_device_flow.time.monotonic",
+                    side_effect=[0, 0, 0, 1000],
                 ):
                     token, err = poll_for_token("dc-123", interval=0, expires_in=5)
 
         assert token is None
         assert "timed out" in err.lower()
+
+    def test_request_timeout_is_limited_by_remaining_time(self):
+        with patch("remarkablesync.auth.github_device_flow.requests.post") as post:
+            post.return_value.json.return_value = {"access_token": "token"}
+            with patch(
+                "remarkablesync.auth.github_device_flow.time.monotonic", side_effect=[0, 0, 2]
+            ):
+                with patch("remarkablesync.auth.github_device_flow.time.sleep"):
+                    assert poll_for_token("code", interval=2, expires_in=5) == ("token", None)
+
+        assert post.call_args.kwargs["timeout"] == 3
+
+    def test_handles_non_json_response(self):
+        response = requests.Response()
+        response.status_code = 502
+        response._content = b"<html>Bad gateway</html>"
+        with patch("remarkablesync.auth.github_device_flow.requests.post", return_value=response):
+            token, error = poll_for_token("code", interval=0)
+
+        assert token is None
+        assert "invalid JSON" in error
+
+    def test_handles_request_timeout(self):
+        with patch(
+            "remarkablesync.auth.github_device_flow.requests.post", side_effect=requests.Timeout
+        ):
+            token, error = poll_for_token("code", interval=0)
+
+        assert token is None
+        assert "Request failed" in error
+
+
+def test_copilot_exchange_sets_request_timeout():
+    with patch("remarkablesync.auth.github_device_flow.requests.get") as get:
+        get.return_value.json.return_value = {"token": "copilot-token"}
+        assert exchange_for_copilot_token("github-token") == ("copilot-token", None)
+
+    assert get.call_args.kwargs["timeout"] == 15
 
 
 class TestDeviceFlowAuthenticate:
