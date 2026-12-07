@@ -225,19 +225,8 @@ jobs:
           pip install pyinstaller
           pip install -r requirements.txt
 
-      - name: Build macOS executable
-        run: |
-          pyinstaller --clean release/reMarkableSync.spec
-
-      - name: Create macOS distribution package
-        run: |
-          mkdir -p reMarkableSync-macOS
-          # Copy the entire reMarkableSync directory (one-folder mode)
-          if [ -d "dist/reMarkableSync" ]; then
-            cp -r dist/reMarkableSync reMarkableSync-macOS/
-          fi
-          cp README.md reMarkableSync-macOS/
-          (cd reMarkableSync-macOS && zip -r ../reMarkableSync-macOS.zip .)
+      - name: Build and verify macOS ZIP
+        uses: ./.github/actions/build-macos-zip
 
       - name: Upload macOS artifacts
         uses: actions/upload-artifact@v5
@@ -296,10 +285,8 @@ jobs:
 
             #### Manual download (portable ZIP)
             Download the appropriate package for your platform below:
-            - **Windows**: `reMarkableSync-Windows.zip`
-            - **macOS**: `reMarkableSync-macOS.zip`
-
-            Extract the archive and run the `reMarkableSync` executable.
+            - **Windows**: Extract `reMarkableSync-Windows.zip` and run `RemarkableSync.exe` from the bundled `reMarkableSync` folder.
+            - **macOS**: Extract `reMarkableSync-macOS.zip`, open Terminal in the extracted folder, and run `./reMarkableSync.sh`. Run `./reMarkableSync.sh config` for first-time setup.
 
             ### Upgrading
 
