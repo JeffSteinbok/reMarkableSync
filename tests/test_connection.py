@@ -6,6 +6,7 @@ without requiring a real reMarkable tablet.
 """
 
 import socket
+from threading import Event
 from unittest.mock import MagicMock, patch
 
 import paramiko
@@ -54,6 +55,32 @@ class TestDiscoverTabletHost:
             result = discover_tablet_host(timeout=1.0)
 
             assert result is None
+
+    def test_stalled_lookup_times_out_without_changing_socket_defaults(self):
+        started, release, finished = Event(), Event(), Event()
+        default_timeout = socket.getdefaulttimeout()
+
+        def resolve(host):
+            if host == USB_HOST:
+                return USB_HOST
+            started.set()
+            try:
+                assert release.wait(5)
+                return "192.168.1.100"
+            finally:
+                finished.set()
+
+        with patch("socket.gethostbyname", side_effect=resolve) as mock_resolve:
+            try:
+                assert discover_tablet_host(timeout=0.05) == USB_HOST
+                assert started.is_set()
+                assert not finished.is_set()
+                assert socket.getdefaulttimeout() == default_timeout
+                assert discover_tablet_host(timeout=0.05) == USB_HOST
+                assert sum(call.args[0] != USB_HOST for call in mock_resolve.call_args_list) == 1
+            finally:
+                release.set()
+                assert finished.wait(5)
 
 
 class TestReMarkableConnectionInit:
@@ -263,9 +290,13 @@ class TestReMarkableConnectionExecute:
         mock_stdin = MagicMock()
         mock_stdout = MagicMock()
         mock_stderr = MagicMock()
-        mock_stdout.read.return_value = b"command output"
-        mock_stderr.read.return_value = b""
-        mock_stdout.channel.recv_exit_status.return_value = 0
+        channel = mock_stdout.channel
+        channel.closed = True
+        channel.recv_ready.side_effect = [True, False]
+        channel.recv_stderr_ready.return_value = False
+        channel.recv.return_value = b"command output"
+        channel.recv_stderr.return_value = b""
+        channel.recv_exit_status.return_value = 0
         mock_ssh.exec_command.return_value = (mock_stdin, mock_stdout, mock_stderr)
         conn.ssh_client = mock_ssh
 
@@ -282,9 +313,13 @@ class TestReMarkableConnectionExecute:
         mock_stdin = MagicMock()
         mock_stdout = MagicMock()
         mock_stderr = MagicMock()
-        mock_stdout.read.return_value = b""
-        mock_stderr.read.return_value = b"command not found"
-        mock_stdout.channel.recv_exit_status.return_value = 127
+        channel = mock_stdout.channel
+        channel.closed = True
+        channel.recv_ready.return_value = False
+        channel.recv_stderr_ready.side_effect = [True, False]
+        channel.recv.return_value = b""
+        channel.recv_stderr.return_value = b"command not found"
+        channel.recv_exit_status.return_value = 127
         mock_ssh.exec_command.return_value = (mock_stdin, mock_stdout, mock_stderr)
         conn.ssh_client = mock_ssh
 
@@ -317,9 +352,13 @@ class TestReMarkableConnectionListFiles:
         mock_stdin = MagicMock()
         mock_stdout = MagicMock()
         mock_stderr = MagicMock()
-        mock_stdout.read.return_value = stat_output.encode()
-        mock_stderr.read.return_value = b""
-        mock_stdout.channel.recv_exit_status.return_value = 0
+        channel = mock_stdout.channel
+        channel.closed = True
+        channel.recv_ready.side_effect = [True, False]
+        channel.recv_stderr_ready.return_value = False
+        channel.recv.return_value = stat_output.encode()
+        channel.recv_stderr.return_value = b""
+        channel.recv_exit_status.return_value = 0
         mock_ssh.exec_command.return_value = (mock_stdin, mock_stdout, mock_stderr)
         conn.ssh_client = mock_ssh
 
@@ -338,9 +377,13 @@ class TestReMarkableConnectionListFiles:
         mock_stdin = MagicMock()
         mock_stdout = MagicMock()
         mock_stderr = MagicMock()
-        mock_stdout.read.return_value = b""
-        mock_stderr.read.return_value = b""
-        mock_stdout.channel.recv_exit_status.return_value = 0
+        channel = mock_stdout.channel
+        channel.closed = True
+        channel.recv_ready.return_value = False
+        channel.recv_stderr_ready.return_value = False
+        channel.recv.return_value = b""
+        channel.recv_stderr.return_value = b""
+        channel.recv_exit_status.return_value = 0
         mock_ssh.exec_command.return_value = (mock_stdin, mock_stdout, mock_stderr)
         conn.ssh_client = mock_ssh
 

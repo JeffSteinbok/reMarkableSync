@@ -7,10 +7,17 @@ reMarkable-specific logic or credential management.
 
 import logging
 import socket
+import time
+from concurrent.futures import Future
+from threading import Thread
 from typing import Optional, Protocol, Tuple
 
 import paramiko
 from scp import SCPClient
+
+_COMMAND_TIMEOUT = 120.0
+_KEEPALIVE_INTERVAL = 15
+_READ_CHUNK_SIZE = 64 * 1024
 
 # Suppress paramiko noise
 for _n in ("paramiko", "paramiko.transport", "paramiko.auth", "paramiko.channel"):
@@ -142,6 +149,7 @@ class SSHSession:
             if transport is None:
                 raise ConnectionError("Failed to get SSH transport")
 
+            transport.set_keepalive(_KEEPALIVE_INTERVAL)
             self._scp_client = SCPClient(transport)
             logging.info("SSH connected to %s", host)
             return True
@@ -186,14 +194,54 @@ class SSHSession:
 
         Raises:
             ConnectionError: If not connected.
+            TimeoutError: If the command exceeds the execution deadline.
         """
-        if not self._ssh_client:
+        client = self._ssh_client
+        if client is None:
             raise ConnectionError("Not connected")
 
-        _, stdout, stderr = self._ssh_client.exec_command(command)
-        exit_code = stdout.channel.recv_exit_status()
+        result: Future[Tuple[str, str, int]] = Future()
 
-        return stdout.read().decode(), stderr.read().decode(), exit_code
+        def run_command():
+            try:
+                _, stdout, _ = client.exec_command(command, timeout=_COMMAND_TIMEOUT)
+                channel = stdout.channel
+                try:
+                    output = bytearray()
+                    errors = bytearray()
+                    while True:
+                        complete = channel.closed or (
+                            channel.eof_received and channel.exit_status_ready()
+                        )
+                        # Both streams consume the same SSH channel window.
+                        stdout_ready = channel.recv_ready()
+                        stderr_ready = channel.recv_stderr_ready()
+                        if stdout_ready:
+                            output.extend(channel.recv(_READ_CHUNK_SIZE))
+                        if stderr_ready:
+                            errors.extend(channel.recv_stderr(_READ_CHUNK_SIZE))
+                        if not (stdout_ready or stderr_ready):
+                            if complete:
+                                break
+                            time.sleep(0.01)
+
+                    exit_code = channel.recv_exit_status()
+                    result_value = output.decode(), errors.decode(), exit_code
+                finally:
+                    channel.close()
+            except Exception as exc:
+                result.set_exception(exc)
+            else:
+                result.set_result(result_value)
+
+        # Paramiko's channel timeout does not cover the exec request acknowledgement
+        # or the exit status. Closing the transport releases those waits on timeout.
+        Thread(target=run_command, daemon=True).start()
+        try:
+            return result.result(timeout=_COMMAND_TIMEOUT)
+        except TimeoutError as exc:
+            self._cleanup()
+            raise TimeoutError(f"SSH command timed out after {_COMMAND_TIMEOUT:g} seconds") from exc
 
     def get_file(self, remote_path: str, local_path: str) -> None:
         """Download file from remote host via SCP.
