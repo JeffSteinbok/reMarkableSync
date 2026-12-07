@@ -173,11 +173,6 @@ def _build_watch_launch_args() -> list[str]:
     return [executable, "-m", _CLI_MODULE, "watch", "--foreground"]
 
 
-def _get_watch_command_line() -> str:
-    """Build the command line that would launch watch mode."""
-    return subprocess.list2cmdline(_build_watch_launch_args())
-
-
 def _is_startup_enabled() -> bool:
     if sys.platform == "win32":
         try:
@@ -203,6 +198,12 @@ def _is_startup_enabled() -> bool:
 
 def _set_startup_enabled(enabled: bool) -> bool:
     """Enable or disable run-at-startup. Returns True on success."""
+    # Startup backends serialize the same foreground argv in their native formats.
+    try:
+        launch_args = _build_watch_launch_args() if enabled else []
+    except (OSError, RuntimeError, ValueError) as exc:
+        logging.warning("Failed to build watch startup arguments: %s", exc)
+        return False
     if sys.platform == "win32":
         try:
             import winreg
@@ -213,7 +214,11 @@ def _set_startup_enabled(enabled: bool) -> bool:
             try:
                 if enabled:
                     winreg.SetValueEx(
-                        key, _STARTUP_REG_NAME, 0, winreg.REG_SZ, _get_watch_command_line()
+                        key,
+                        _STARTUP_REG_NAME,
+                        0,
+                        winreg.REG_SZ,
+                        subprocess.list2cmdline(launch_args),
                     )
                 else:
                     try:
@@ -232,12 +237,17 @@ def _set_startup_enabled(enabled: bool) -> bool:
         if enabled:
             config = {
                 "Label": "com.remarkablesync.watch",
-                "ProgramArguments": _build_watch_launch_args(),
+                "ProgramArguments": launch_args,
                 "RunAtLoad": True,
             }
+            # Finish XML serialization before creating or replacing the LaunchAgent.
+            try:
+                payload = plistlib.dumps(config)
+            except ValueError as exc:
+                logging.warning("Failed to serialize watch startup arguments: %s", exc)
+                return False
             plist.parent.mkdir(parents=True, exist_ok=True)
-            with plist.open("wb") as stream:
-                plistlib.dump(config, stream)
+            plist.write_bytes(payload)
             return True
         else:
             plist.unlink(missing_ok=True)
@@ -251,7 +261,7 @@ def _set_startup_enabled(enabled: bool) -> bool:
                 f"""[Desktop Entry]
 Type=Application
 Name=reMarkableSync Watch
-Exec={_get_watch_command_line()}
+Exec={subprocess.list2cmdline(launch_args)}
 Hidden=false
 NoDisplay=false
 X-GNOME-Autostart-enabled=true

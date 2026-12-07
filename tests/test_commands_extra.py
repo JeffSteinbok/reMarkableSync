@@ -572,21 +572,29 @@ class TestWatchLaunchArgs:
             "--foreground",
         ]
 
-    def test_get_watch_command_line_quotes_module_launch(self, monkeypatch, tmp_path):
-        """Startup command line should use the same safe launch path."""
+    @pytest.mark.parametrize("platform", ["win32", "linux"])
+    def test_startup_command_line_quotes_module_launch(self, platform, monkeypatch, tmp_path):
         from src.commands import watch_command
 
         launcher = tmp_path / "Scripts" / "reMarkableSync.exe"
         python = tmp_path / "Python 313" / "python.exe"
+        winreg = MagicMock()
 
-        monkeypatch.setattr(sys, "argv", [str(launcher)])
-        monkeypatch.setattr(sys, "executable", str(python))
-        monkeypatch.setattr(watch_command.sys, "platform", "win32")
+        monkeypatch.setattr(Path, "home", lambda: tmp_path)
+        monkeypatch.setitem(sys.modules, "winreg", winreg)
+        monkeypatch.setattr(
+            watch_command,
+            "sys",
+            SimpleNamespace(platform=platform, argv=[str(launcher)], executable=str(python)),
+        )
 
-        cmd_line = watch_command._get_watch_command_line()
-
-        assert "-m reMarkableSync watch --foreground" in cmd_line
-        assert str(python) in cmd_line
+        assert watch_command._set_startup_enabled(True)
+        command = f'"{python}" -m reMarkableSync watch --foreground'
+        if platform == "win32":
+            assert winreg.SetValueEx.call_args.args[-1] == command
+        else:
+            desktop = tmp_path / ".config/autostart/remarkablesync-watch.desktop"
+            assert f"Exec={command}" in desktop.read_text(encoding="utf-8").splitlines()
 
     @pytest.mark.parametrize("entrypoint", ["frozen", "script", "console", "homebrew", "unlinked"])
     def test_macos_startup_launch_agent(self, entrypoint, monkeypatch, tmp_path):
@@ -634,6 +642,34 @@ class TestWatchLaunchArgs:
         }
         assert watch_command._set_startup_enabled(False)
         assert not plist.exists()
+
+    @pytest.mark.parametrize("already_enabled", [False, True])
+    def test_macos_startup_rejects_unserializable_args(
+        self, already_enabled, monkeypatch, tmp_path, caplog
+    ):
+        from src.commands import watch_command
+
+        monkeypatch.setattr(Path, "home", lambda: tmp_path)
+        monkeypatch.setattr(
+            watch_command,
+            "sys",
+            SimpleNamespace(
+                platform="darwin", frozen=True, executable=str(tmp_path / "reMarkableSync")
+            ),
+        )
+        plist = tmp_path / "Library/LaunchAgents/com.remarkablesync.watch.plist"
+        if already_enabled:
+            assert watch_command._set_startup_enabled(True)
+            original = plist.read_bytes()
+
+        monkeypatch.setattr(watch_command.sys, "executable", str(tmp_path / "Sync\x01Tools"))
+
+        assert not watch_command._set_startup_enabled(True)
+        assert "Failed to serialize watch startup arguments" in caplog.text
+        if already_enabled:
+            assert plist.read_bytes() == original
+        else:
+            assert not plist.exists()
 
 
 # ---------------------------------------------------------------------------
