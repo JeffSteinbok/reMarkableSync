@@ -7,6 +7,8 @@ import json
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 from src.rm_pdf_converter import run_conversion
 
 # ---------------------------------------------------------------------------
@@ -282,6 +284,25 @@ class TestRunConversionNotebookFilter:
 
 
 class TestRunConversionFolderFilter:
+    @pytest.mark.parametrize("updated_uuids", [None, {"nb-1"}], ids=["full", "incremental"])
+    def test_folder_filter_excluding_all_notebooks_returns_success(self, tmp_path, updated_uuids):
+        backup_dir = _build_backup(tmp_path)
+        notebooks = [_make_notebook(uuid="nb-1", folder_path="Personal", v6_files=["page.rm"])]
+        with (
+            patch(_PATCH_FIND, return_value=notebooks),
+            patch(_PATCH_ORG, return_value={"documents_to_convert": notebooks}),
+            patch(_PATCH_CONVERT) as convert,
+        ):
+            result = run_conversion(
+                backup_dir,
+                tmp_path / "output",
+                updated_uuids=updated_uuids,
+                folder_filter=["Work"],
+            )
+
+        assert result == (True, {}, [])
+        convert.assert_not_called()
+
     def _run_with_folder_filter(self, tmp_path, notebooks, folder_filter):
         bd = _build_backup(tmp_path)
         org = {"documents_to_convert": notebooks}
