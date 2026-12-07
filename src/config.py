@@ -133,11 +133,16 @@ SYNC_ACTIONS = [
 ]
 
 
+def resolve_saved_directory(value: str | None) -> Path | None:
+    """Preserve absent settings and expand home-relative saved directories."""
+    return Path(value).expanduser() if value else None
+
+
 def resolve_backup_dir(backup_dir: Path | None, config: Dict[str, Any]) -> Path:
     """Resolve the command-line backup directory or its saved default."""
     if backup_dir is not None:
         return backup_dir
-    return Path(config.get("backup_dir") or "./remarkable_backup").expanduser()
+    return resolve_saved_directory(config.get("backup_dir")) or Path("./remarkable_backup")
 
 
 def load_config() -> Dict[str, Any]:
