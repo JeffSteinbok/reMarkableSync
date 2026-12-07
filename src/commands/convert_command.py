@@ -30,7 +30,7 @@ def run_convert_command(
     Returns:
         Exit code (0 for success, 1 for failure)
     """
-    from ..config import get_log_dir, load_config, resolve_backup_dir
+    from ..config import get_log_dir, load_config, resolve_backup_dir, resolve_saved_directory
 
     log_dir = get_log_dir()
     setup_logging(log_level, log_dir=log_dir)
@@ -45,13 +45,11 @@ def run_convert_command(
         return 1
 
     # Set default output directory from config
-    if not output_dir:
-        pdf_dir = config.get("pdf_dir", "")
-        if pdf_dir:
-            output_dir = Path(pdf_dir)
-        else:
-            print("[ERROR] No PDF directory configured. Use -o or run: reMarkableSync config")
-            return 1
+    if output_dir is None:
+        output_dir = resolve_saved_directory(config.get("pdf_dir"))
+    if output_dir is None:
+        print("[ERROR] No PDF directory configured. Use -o or run: reMarkableSync config")
+        return 1
 
     print("reMarkable PDF Converter")
     print("=" * 70)
