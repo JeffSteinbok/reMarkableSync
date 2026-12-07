@@ -176,6 +176,9 @@ def run_pipeline(
 
         # Discover notebooks and their folder paths
         all_items = find_notebooks(backup_dir)
+        if getattr(all_items, "scan_failed", False):
+            print_error("  ERR - Could not scan the notebook inventory. See the log for details.")
+            return None
         if not all_items:
             print("      No notebooks found in backup directory. Continuing to post-sync step.")
 
@@ -212,7 +215,10 @@ def run_pipeline(
     converted_pages: Optional[Dict[str, List[Path]]] = None  # None = run on all
 
     if pending is not None and (pending.pdf or pending.markdown):
-        notebooks, inventory, live_uuids = discover_notebooks()
+        discovery = discover_notebooks()
+        if discovery is None:
+            return 1
+        notebooks, inventory, live_uuids = discovery
         pending.retain_notebooks({nb["uuid"] for nb in notebooks})
         pending.restore_missing_pages(backup_dir / "PagePDFs")
     conversion_ok = True
@@ -315,7 +321,10 @@ def run_pipeline(
     )
 
     if pending is None:
-        notebooks, inventory, live_uuids = discover_notebooks()
+        discovery = discover_notebooks()
+        if discovery is None:
+            return 1
+        notebooks, inventory, live_uuids = discovery
         if notebook_filter and not notebooks:
             return 1
 
