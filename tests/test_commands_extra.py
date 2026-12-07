@@ -178,6 +178,45 @@ def test_pdf_cli_prefers_saved_paths_over_local_default(monkeypatch, tmp_path):
         assert convert.call_args.kwargs["output_dir"] == Path("explicit")
 
 
+@pytest.mark.parametrize(
+    ("command", "override", "handler"),
+    [
+        ("pdf", "-o", "src.commands.convert_command.run_conversion"),
+        ("md", "-V", "src.commands.pipeline.run_pipeline"),
+    ],
+)
+@pytest.mark.parametrize("explicit", [False, True])
+def test_cli_resolves_saved_output_paths(
+    command, override, handler, explicit, monkeypatch, tmp_path
+):
+    import reMarkableSync as entry
+    from src.config import MIN_CONFIG_VERSION
+
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    monkeypatch.setattr(entry, "print_header", lambda: None)
+    config_path = _write_config(
+        tmp_path,
+        config_version=MIN_CONFIG_VERSION,
+        pdf_dir="~/exports",
+        output_dir="~/exports",
+    )
+    monkeypatch.setattr("src.config.get_config_path", lambda: config_path)
+    args = [command]
+    if command == "md":
+        args.append("--no-ai-ocr")
+    if explicit:
+        args.extend([override, "."])
+
+    with patch(handler, return_value=(True, {}, []) if command == "pdf" else 0) as run:
+        result = CliRunner().invoke(entry.cli, args)
+
+    assert result.exit_code == 0, result.output
+    assert run.call_args.kwargs["output_dir"] == (Path(".") if explicit else home / "exports")
+
+
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
