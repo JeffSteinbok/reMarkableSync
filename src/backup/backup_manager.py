@@ -599,6 +599,7 @@ class ReMarkableBackup:  # pylint: disable=too-many-instance-attributes
         Returns:
             bool: True if conversion successful, False otherwise
         """
+        from ..config import resolve_saved_directory
         from ..rm_pdf_converter import run_conversion
 
         logging.info("Starting PDF conversion...")
@@ -606,10 +607,8 @@ class ReMarkableBackup:  # pylint: disable=too-many-instance-attributes
         # Get config (injected or loaded)
         config = self._get_config()
 
-        pdf_dir = config.get("pdf_dir", "")
-        if pdf_dir:
-            output_dir = Path(pdf_dir)
-        else:
+        output_dir = resolve_saved_directory(config.get("pdf_dir"))
+        if output_dir is None:
             output_dir = self.backup_dir / "PDF"
             logging.warning("No pdf_dir configured, falling back to %s", output_dir)
 
