@@ -20,7 +20,7 @@ else:
     icon_file = None
 
 a = Analysis(
-    ['../RemarkableSync.py'],
+    ['../reMarkableSync.py'],
     pathex=['..'],
     binaries=[],
     datas=[
@@ -44,7 +44,6 @@ a = Analysis(
         'src.converters.v5_converter',
         'src.converters.v6_converter',
         'src.template_renderer',
-        'src.converter',
         'src.hybrid_converter',
         'src.commands',
         'src.commands.backup_command',
