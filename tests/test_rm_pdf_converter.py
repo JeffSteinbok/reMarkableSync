@@ -101,13 +101,40 @@ class TestRunConversionMissingDir:
         assert converted == {}
         assert merged == []
 
-    def test_empty_backup_returns_success(self, tmp_path):
-        backup_dir = _build_backup(tmp_path)
+    @pytest.mark.parametrize("create_notebooks_dir", [False, True])
+    def test_empty_backup_returns_success(self, tmp_path, create_notebooks_dir):
+        backup_dir = tmp_path / "backup"
+        backup_dir.mkdir()
+        if create_notebooks_dir:
+            (backup_dir / "Notebooks").mkdir()
         with patch(_PATCH_CONVERT) as convert:
             result = run_conversion(backup_dir, tmp_path / "output")
 
         assert result == (True, {}, [])
         convert.assert_not_called()
+
+    @pytest.mark.parametrize("file_at_backup_root", [True, False])
+    def test_invalid_backup_path_returns_failure(self, tmp_path, file_at_backup_root):
+        backup_dir = tmp_path / "backup"
+        if file_at_backup_root:
+            backup_dir.touch()
+        else:
+            backup_dir.mkdir()
+            (backup_dir / "Notebooks").touch()
+
+        assert run_conversion(backup_dir, tmp_path / "output") == (False, {}, [])
+
+    def test_unreadable_notebooks_directory_returns_failure(self, tmp_path, monkeypatch):
+        backup_dir = _build_backup(tmp_path)
+        original_iterdir = Path.iterdir
+
+        def iterdir(path):
+            if path == backup_dir / "Notebooks":
+                raise PermissionError("cannot list notebooks")
+            return original_iterdir(path)
+
+        monkeypatch.setattr(Path, "iterdir", iterdir)
+        assert run_conversion(backup_dir, tmp_path / "output") == (False, {}, [])
 
 
 # ---------------------------------------------------------------------------

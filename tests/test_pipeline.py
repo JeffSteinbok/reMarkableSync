@@ -6,6 +6,7 @@ patch at the source module level rather than at pipeline module level.
 
 import json
 from collections import Counter
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -482,6 +483,36 @@ def test_watch_cycle_recovers_invalid_pending_state(tmp_path, monkeypatch, capsy
     assert "Could not load pending watch state" in capsys.readouterr().err
     assert journal.with_suffix(".json.corrupt").read_text(encoding="utf-8") == contents
     assert not journal.exists()
+
+
+def test_watch_keeps_pending_work_when_inventory_scan_fails(tmp_path, monkeypatch):
+    from src.commands.pending_watch import PendingWatch
+    from src.commands.pipeline import run_pipeline
+
+    backup = tmp_path / "backup"
+    notebooks_dir = backup / "Notebooks"
+    notebooks_dir.mkdir(parents=True)
+    pending = PendingWatch(backup)
+    pending.pdf["pdf-notebook"] = ["page"]
+    pending.markdown["md-notebook"] = {"order": ["page"], "pages": ["page"]}
+    pending.rendered["pdf-notebook"] = ["page"]
+    pending.merge_baselines["pdf-notebook"] = ""
+    pending.save()
+    snapshot = pending.path.read_bytes()
+    original_iterdir = Path.iterdir
+
+    def iterdir(path):
+        if path == notebooks_dir:
+            raise PermissionError("cannot list notebooks")
+        return original_iterdir(path)
+
+    monkeypatch.setattr(Path, "iterdir", iterdir)
+    monkeypatch.setattr("src.config.load_config", lambda: {"pdf_dir": str(tmp_path / "pdf")})
+
+    result = run_pipeline(backup, tmp_path / "markdown", skip_backup=True, watch=True)
+
+    assert pending.path.read_bytes() == snapshot
+    assert result == 1
 
 
 def test_watch_drops_pending_work_for_excluded_notebooks(tmp_path, monkeypatch):
