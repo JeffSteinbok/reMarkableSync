@@ -81,7 +81,7 @@ def run_pipeline(
 
     import time as _time
 
-    from ..config import get_log_dir, load_config
+    from ..config import get_log_dir, load_config, resolve_saved_directory
 
     log_dir = get_log_dir()
     setup_logging(log_level, log_dir=log_dir)
@@ -89,7 +89,7 @@ def run_pipeline(
 
     config = load_config()
 
-    pdf_output_dir = Path(config.get("pdf_dir", "")) if config.get("pdf_dir") else None
+    pdf_output_dir = resolve_saved_directory(config.get("pdf_dir"))
     if not pdf_output_dir:
         print("[ERROR] No PDF directory configured. Run 'reMarkableSync config' first.")
         return 1
