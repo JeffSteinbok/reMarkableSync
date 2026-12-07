@@ -47,7 +47,7 @@ jobs:
           token: ${{ secrets.VERSION_BUMP }}
 
       - name: Set up Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@v7
         with:
           python-version: '3.11'
 
@@ -153,7 +153,7 @@ jobs:
           git checkout v${{ needs.bump-version.outputs.new_version }}
 
       - name: Set up Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@v7
         with:
           python-version: '3.11'
 
@@ -201,7 +201,7 @@ jobs:
           git checkout v${{ needs.bump-version.outputs.new_version }}
 
       - name: Set up Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@v7
         with:
           python-version: '3.11'
 
