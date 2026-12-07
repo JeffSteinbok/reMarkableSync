@@ -14,21 +14,25 @@ from src.ai.base_provider import BaseAIProvider
 class MockAIProvider(BaseAIProvider):
     """Fake AI provider that returns deterministic transcription results."""
 
-    def __init__(self, transcription: str = "", cleanup: str = ""):
+    def __init__(self, transcription: str | None = None, cleanup: str = ""):
         """Initialize with canned responses.
 
         Args:
             transcription: Text to return from transcribe_handwriting().
-                If empty, returns a default sample transcription.
+                If omitted, returns a default sample transcription.
             cleanup: Text to return from cleanup_text().
                 If empty, returns the input with minor formatting.
         """
-        self._transcription = transcription or (
-            "# Meeting Notes\n\n"
-            "- Review Q4 results\n"
-            "- Discuss new product roadmap\n"
-            "- Action: Jeff to send proposal\n"
-            "- Next meeting: Thursday 2pm\n"
+        self._transcription = (
+            transcription
+            if transcription is not None
+            else (
+                "# Meeting Notes\n\n"
+                "- Review Q4 results\n"
+                "- Discuss new product roadmap\n"
+                "- Action: Jeff to send proposal\n"
+                "- Next meeting: Thursday 2pm\n"
+            )
         )
         self._cleanup = cleanup
         self._transcribe_calls: List[List[Path]] = []
