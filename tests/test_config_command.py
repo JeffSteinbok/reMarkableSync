@@ -338,7 +338,7 @@ class TestConfigureCloudAuth:
         assert "token expired" in capsys.readouterr().out
 
 
-def test_run_config_command_without_ocr_preserves_embed_images(capsys):
+def test_run_config_command_without_ocr_preserves_embed_images(capsys, tmp_path):
     from src.backup import InMemoryCredentialStore
     from src.commands.config_command import run_config_command
 
@@ -362,40 +362,22 @@ def test_run_config_command_without_ocr_preserves_embed_images(capsys):
     fake_separator_module = types.ModuleType("InquirerPy.separator")
     fake_separator_module.Separator = object
 
-    with patch.dict(
-        sys.modules,
-        {"InquirerPy": fake_inquirer_module, "InquirerPy.separator": fake_separator_module},
+    path = tmp_path / "config.json"
+    path.write_text(
+        json.dumps({"embed_images": False, "password_in_keyring": False}), encoding="utf-8"
+    )
+    with (
+        patch.dict(
+            sys.modules,
+            {"InquirerPy": fake_inquirer_module, "InquirerPy.separator": fake_separator_module},
+        ),
+        patch("src.config.get_config_path", return_value=path),
+        patch("src.config.get_log_dir", return_value=tmp_path),
+        patch("src.backup.credential_store.create_credential_store", return_value=credentials),
     ):
-        with (
-            patch(
-                "src.commands.config_command.load_config",
-                return_value={
-                    "connection_mode": "usb",
-                    "wifi_host": "",
-                    "password_in_keyring": True,
-                    "backup_dir": "/tmp/old-backup",
-                    "pdf_dir": "/tmp/old-pdf",
-                    "folders": [],
-                    "sync_actions": ["backup", "pdf"],
-                    "ocr_enabled": False,
-                    "output_dir": "",
-                    "embed_images": False,
-                    "ai_provider": "github",
-                    "ai_model": "",
-                    "pre_sync_command": "",
-                    "post_sync_command": "",
-                },
-            ),
-            patch("src.commands.config_command._get_folder_choices_live", return_value=[]),
-            patch("src.backup.credential_store.create_credential_store", return_value=credentials),
-            patch(
-                "src.commands.config_command.save_config", return_value=Path("/tmp/config.json")
-            ) as mock_save,
-        ):
-            assert run_config_command() == 0
+        assert run_config_command() == 0
 
-    assert mock_save.call_count == 1
-    saved = mock_save.call_args.args[0]
+    saved = json.loads(path.read_text(encoding="utf-8"))
     assert not saved["embed_images"]
     assert saved["password_in_keyring"]
     assert "password" not in saved

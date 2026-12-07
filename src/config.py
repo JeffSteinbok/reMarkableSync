@@ -185,8 +185,8 @@ def load_config() -> Dict[str, Any]:
 def _migrate_plaintext_password(data: Dict[str, Any]) -> bool:
     """Migrate plaintext password from config to keyring.
 
-    If a plaintext 'password' field exists in the config, moves it to
-    the system keyring and sets 'password_in_keyring' flag instead.
+    A password already present in the keyring takes precedence over the
+    legacy plaintext value. Remove the plaintext field in either case.
 
     Args:
         data: Config dictionary (modified in place)
@@ -202,10 +202,15 @@ def _migrate_plaintext_password(data: Dict[str, Any]) -> bool:
 
     # Try to migrate to keyring
     try:
+        from src.backup.connection import ReMarkableConnection
         from src.backup.credential_store import create_credential_store
 
         store = create_credential_store(use_keyring=True)
-        if store.set_password("reMarkableSync", "reMarkable_ssh", plaintext_password):
+        service = ReMarkableConnection.KEYRING_SERVICE
+        username = ReMarkableConnection.KEYRING_USERNAME
+        if store.get_password(service, username):
+            data["password_in_keyring"] = True
+        elif store.set_password(service, username, plaintext_password):
             logging.info("Migrated SSH password from config file to system keyring")
             data["password_in_keyring"] = True
         else:
