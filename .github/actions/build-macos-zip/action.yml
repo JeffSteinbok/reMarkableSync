@@ -27,4 +27,10 @@ runs:
         trap 'rm -rf "$smoke_dir"' EXIT
         unzip -q reMarkableSync-macOS.zip -d "$smoke_dir"
         cd "$smoke_dir"
+        # Check the archived mode before the launcher can repair it with chmod.
+        executable="reMarkableSync/RemarkableSync"
+        if [[ ! -f "$executable" || ! -x "$executable" ]]; then
+          echo "::error::Expected an executable file at $executable in the macOS ZIP" >&2
+          exit 1
+        fi
         env -u PYTHONHOME -u PYTHONPATH ./reMarkableSync.sh --help

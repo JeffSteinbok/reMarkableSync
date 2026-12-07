@@ -6,7 +6,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 from google.genai.errors import ClientError
 from httpx import Request, Response
-from openai import RateLimitError
+from openai import APIStatusError, RateLimitError
 from PIL import Image
 
 from remarkablesync.ai import (
@@ -21,14 +21,23 @@ from remarkablesync.ai.base_provider import parse_retry_after
 from remarkablesync.ai.google_provider import GoogleProvider
 
 
+class LocalError(Exception):
+    code = 429
+
+
 @pytest.mark.parametrize("operation", ["transcription", "cleanup"])
-@pytest.mark.parametrize("status", [404, 429])
-def test_gemini_classifies_errors_by_status(tmp_path, operation, status):
+@pytest.mark.parametrize(
+    ("error", "expected_type"),
+    [
+        (ClientError(404, {"message": "Model rejected generateContent"}), AIProviderError),
+        (ClientError(429, {"message": "Model rejected generateContent"}), AIRateLimitError),
+        (LocalError("Local error while calling generateContent"), AIProviderError),
+    ],
+)
+def test_gemini_classifies_errors_by_sdk_status(tmp_path, operation, error, expected_type):
     provider = GoogleProvider(api_key="dummy")
     provider._client = MagicMock()
-    provider._client.models.generate_content.side_effect = ClientError(
-        status, {"message": "Model rejected generateContent"}
-    )
+    provider._client.models.generate_content.side_effect = error
 
     with pytest.raises(AIProviderError) as raised:
         if operation == "transcription":
@@ -38,11 +47,10 @@ def test_gemini_classifies_errors_by_status(tmp_path, operation, status):
         else:
             provider.cleanup_text("Some text")
 
-    if status == 429:
-        assert type(raised.value) is AIRateLimitError
+    assert type(raised.value) is expected_type
+    if expected_type is AIRateLimitError:
         assert raised.value.retry_after == 60
     else:
-        assert type(raised.value) is AIProviderError
         assert "generateContent" in str(raised.value)
 
 
@@ -51,6 +59,19 @@ def test_openai_rate_limit_keeps_message_retry_hint():
     exc = RateLimitError("Please wait 27 seconds", response=response, body=None)
 
     assert parse_retry_after(exc) == 27
+
+
+@pytest.mark.parametrize(
+    ("error_type", "status", "expected_wait"),
+    [(APIStatusError, 429, 27), (APIStatusError, 403, None), (RateLimitError, 403, None)],
+)
+def test_openai_retry_hint_requires_http_429(error_type, status, expected_wait):
+    response = Response(
+        status, headers={"Retry-After": "27"}, request=Request("POST", "https://example.test")
+    )
+    exc = error_type("Rate limit 429", response=response, body=None)
+
+    assert parse_retry_after(exc) == expected_wait
 
 
 # ---------------------------------------------------------------------------

@@ -18,6 +18,7 @@ DEVICE_CODE_URL = "https://github.com/login/device/code"
 TOKEN_URL = "https://github.com/login/oauth/access_token"
 # Copilot requires read:user scope for token exchange
 SCOPE = "read:user"
+_REQUEST_TIMEOUT = 15
 
 # Copilot API token exchange
 COPILOT_TOKEN_URL = "https://api.github.com/copilot_internal/v2/token"
@@ -41,6 +42,7 @@ def request_device_code() -> dict:
         DEVICE_CODE_URL,
         data={"client_id": CLIENT_ID, "scope": SCOPE},
         headers={"Accept": "application/json"},
+        timeout=_REQUEST_TIMEOUT,
     )
     resp.raise_for_status()
     return resp.json()
@@ -59,20 +61,35 @@ def poll_for_token(
     Returns:
         Tuple of (access_token, error_message). One will be None.
     """
-    start = time.time()
+    deadline = time.monotonic() + expires_in
     while True:
-        time.sleep(interval)
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return None, "Timed out waiting for authorization."
+        time.sleep(min(interval, remaining))
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return None, "Timed out waiting for authorization."
 
-        resp = requests.post(
-            TOKEN_URL,
-            data={
-                "client_id": CLIENT_ID,
-                "device_code": device_code,
-                "grant_type": "urn:ietf:params:oauth:grant-type:device_code",
-            },
-            headers={"Accept": "application/json"},
-        )
-        data = resp.json()
+        try:
+            resp = requests.post(
+                TOKEN_URL,
+                data={
+                    "client_id": CLIENT_ID,
+                    "device_code": device_code,
+                    "grant_type": "urn:ietf:params:oauth:grant-type:device_code",
+                },
+                headers={"Accept": "application/json"},
+                timeout=min(_REQUEST_TIMEOUT, remaining),
+            )
+            data = resp.json()
+        except ValueError:
+            return None, "GitHub returned an invalid JSON response while polling for authorization."
+        except requests.RequestException as exc:
+            return None, f"Request failed: {exc}"
+
+        if not isinstance(data, dict):
+            return None, "GitHub returned an unexpected response while polling for authorization."
 
         if "access_token" in data:
             return data["access_token"], None
@@ -89,9 +106,6 @@ def poll_for_token(
         else:
             return None, f"Unexpected error: {error} - {data.get('error_description', '')}"
 
-        if time.time() - start > expires_in:
-            return None, "Timed out waiting for authorization."
-
 
 def exchange_for_copilot_token(github_token: str) -> Tuple[Optional[str], Optional[str]]:
     """Exchange a GitHub OAuth token for a short-lived Copilot API token.
@@ -107,7 +121,7 @@ def exchange_for_copilot_token(github_token: str) -> Tuple[Optional[str], Option
         "Authorization": f"Bearer {github_token}",
     }
     try:
-        resp = requests.get(COPILOT_TOKEN_URL, headers=headers)
+        resp = requests.get(COPILOT_TOKEN_URL, headers=headers, timeout=_REQUEST_TIMEOUT)
         if resp.status_code == 404:
             return None, "Copilot API not available. Do you have a Copilot subscription?"
         if resp.status_code == 401:
@@ -135,7 +149,10 @@ def device_flow_authenticate(on_code_received=None) -> Tuple[Optional[str], Opti
     Returns:
         Tuple of (access_token, error_message). One will be None.
     """
-    data = request_device_code()
+    try:
+        data = request_device_code()
+    except requests.RequestException as exc:
+        return None, f"Request failed: {exc}"
 
     if on_code_received:
         on_code_received(data["verification_uri"], data["user_code"])
