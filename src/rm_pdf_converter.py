@@ -54,9 +54,10 @@ def run_conversion(
         merge_baseline: Preserve the pre-merge digest across retries for a pending notebook.
 
     Returns:
-        Tuple of (success: bool, converted: dict).  ``converted`` maps
-        notebook UUID to the list of per-page PDF paths that were
-        generated/updated.
+        Tuple of (success, converted, merged_pdfs). ``success`` is True
+        when conversion finishes without errors, including when there is
+        no work. ``converted`` maps changed notebook UUIDs to their
+        per-page PDF paths, and ``merged_pdfs`` lists merged notebook PDF paths.
     """
     if not backup_dir.exists():
         logging.error(f"Backup directory not found: {backup_dir}")
@@ -71,8 +72,8 @@ def run_conversion(
     all_items = find_notebooks(backup_dir)
 
     if not all_items:
-        logging.warning("No items found in backup directory")
-        return False, {}, []
+        logging.info("No items found in backup directory — skipping conversion")
+        return True, {}, []
 
     # Keep the entire inventory for output naming, including unselected notebooks.
     organization = organize_notebooks_by_structure(all_items, backup_dir)
@@ -129,8 +130,8 @@ def run_conversion(
 
     if not notebooks:
         paths.save(())
-        logging.warning("No convertible notebooks found")
-        return on_notebook_converted is not None, {}, []
+        logging.info("No convertible notebooks found — skipping conversion")
+        return True, {}, []
 
     # Apply sample limit if specified
     if sample and sample > 0:

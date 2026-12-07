@@ -329,7 +329,7 @@ def test_empty_inventory_leaves_path_assignments_intact(tmp_path, monkeypatch):
 
     for metadata in (backup / "Notebooks").glob("*.metadata"):
         metadata.unlink()
-    assert not run_conversion(backup, pdf_dir)[0]
-    assert run_pipeline(backup, md_dir, skip_backup=True, skip_convert=True, use_ai_ocr=False) == 0
+    assert run_conversion(backup, pdf_dir) == (True, {}, [])
+    assert run_pipeline(backup, md_dir, skip_backup=True, use_ai_ocr=False) == 0
 
     assert {path: path.read_bytes() for path in snapshots} == snapshots
