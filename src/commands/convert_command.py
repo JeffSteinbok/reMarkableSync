@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Optional
 
 from ..rm_pdf_converter import run_conversion
-from ..utils import UPDATED_NOTEBOOKS_MANIFEST
+from ..utils import BackupManifest
 from ..utils.logging import setup_logging
 
 
@@ -69,8 +69,7 @@ def run_convert_command(
         # Determine updated notebooks list
         updated_only_file = None
         if not force_all and not notebook and not sample:
-            # Check if there's an updated_notebooks.txt from recent backup
-            updated_list = backup_dir / UPDATED_NOTEBOOKS_MANIFEST
+            updated_list = BackupManifest.UPDATED_NOTEBOOKS.path(backup_dir)
             if updated_list.exists():
                 updated_only_file = updated_list
                 print("Converting recently updated notebooks only")
