@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 import pytest
 
-from src.backup.cloud_connection import ReMarkableCloudConnection
+from remarkablesync.backup.cloud_connection import ReMarkableCloudConnection
 
 
 class FakeClient:

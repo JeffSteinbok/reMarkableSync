@@ -13,11 +13,11 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from src.converters import ConverterRegistry, get_default_registry
-from src.converters.base_converter import BaseConverter
-from src.converters.v4_converter import V4Converter
-from src.converters.v5_converter import V5Converter
-from src.converters.v6_converter import V6Converter
+from remarkablesync.converters import ConverterRegistry, get_default_registry
+from remarkablesync.converters.base_converter import BaseConverter
+from remarkablesync.converters.v4_converter import V4Converter
+from remarkablesync.converters.v5_converter import V5Converter
+from remarkablesync.converters.v6_converter import V6Converter
 
 # ---------------------------------------------------------------------------
 # Helpers

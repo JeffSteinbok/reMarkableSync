@@ -23,7 +23,7 @@ Use this checklist when creating a new release of RemarkableSync.
    - Click "Run workflow"
 
 2. **What Happens Automatically**
-   - Version in `setup.py` is updated
+   - Version in `remarkablesync/__version__.py` is updated
    - Changes are committed and pushed
    - Git tag is created (e.g., `v1.0.1`)
    - GitHub Release is created with the tag
@@ -42,7 +42,7 @@ Use this checklist when creating a new release of RemarkableSync.
 ### Option 2: Manual Release Creation
 
 1. **Update Version Manually**
-   - Edit `setup.py` and update the version number
+   - Edit `remarkablesync/__version__.py` and update the version number
    - Commit the change
 
 2. **Create a Git Tag**

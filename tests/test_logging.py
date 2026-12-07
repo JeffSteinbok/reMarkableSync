@@ -5,7 +5,7 @@ import sys
 
 import pytest
 
-from src.utils.logging import LogLevel, is_interactive, setup_logging
+from remarkablesync.utils.logging import LogLevel, is_interactive, setup_logging
 
 
 class TestLogLevel:
@@ -137,12 +137,12 @@ def test_default_markdown_run_keeps_keyring_token_out_of_log(monkeypatch, tmp_pa
     config_path = tmp_path / "config.json"
     config_path.touch()
     monkeypatch.setattr(sys, "argv", ["reMarkableSync"])
-    monkeypatch.setattr("src.config.get_config_path", lambda: config_path)
+    monkeypatch.setattr("remarkablesync.config.get_config_path", lambda: config_path)
     monkeypatch.setattr(
-        "src.config.load_config",
+        "remarkablesync.config.load_config",
         lambda: {"sync_actions": ["ocr"], "output_dir": str(tmp_path), "ai_provider": "github"},
     )
-    monkeypatch.setattr("src.keyring_store.get_secret", lambda key: secret)
+    monkeypatch.setattr("remarkablesync.keyring_store.get_secret", lambda key: secret)
     monkeypatch.setattr(reMarkableSync, "print_header", lambda: None)
     monkeypatch.setattr(reMarkableSync, "check_config_compatibility", lambda: True)
 
@@ -151,7 +151,7 @@ def test_default_markdown_run_keeps_keyring_token_out_of_log(monkeypatch, tmp_pa
         setup_logging(log_dir=tmp_path)
         return 0
 
-    monkeypatch.setattr("src.commands.pipeline.run_pipeline", run_pipeline)
+    monkeypatch.setattr("remarkablesync.commands.pipeline.run_pipeline", run_pipeline)
     with pytest.raises(SystemExit) as exc:
         reMarkableSync.main()
 

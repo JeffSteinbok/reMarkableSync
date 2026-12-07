@@ -24,7 +24,7 @@ class TestOCREngine:
 
     def test_pdf_to_images_pymupdf(self, sample_pdf):
         """PyMuPDF renders a test PDF to PNG images."""
-        from src.ocr.ocr_engine import OCREngine
+        from remarkablesync.ocr.ocr_engine import OCREngine
 
         engine = OCREngine(image_dpi=72)
         with tempfile.TemporaryDirectory() as tmp:

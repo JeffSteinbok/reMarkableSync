@@ -485,8 +485,8 @@ class MarkdownExporter:
                 page_text = ""
                 ocr_failed = ocr_state.rate_limited
                 if self.ocr_engine and not ocr_state.rate_limited:
-                    from src.ai.base_provider import AIProviderError, AIRateLimitError
-                    from src.utils.console import print_error, print_warn
+                    from remarkablesync.ai.base_provider import AIProviderError, AIRateLimitError
+                    from remarkablesync.utils.console import print_error, print_warn
 
                     raster_images = self.ocr_engine.pdf_to_images(
                         pg_pdf, tmp_dir / f"ocr_page_{pg_idx:03d}"

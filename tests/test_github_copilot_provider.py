@@ -6,8 +6,8 @@ from unittest.mock import MagicMock, patch
 import pytest
 import requests
 
-from src.ai.base_provider import AIProviderError, AIRateLimitError
-from src.ai.github_copilot_provider import (
+from remarkablesync.ai.base_provider import AIProviderError, AIRateLimitError
+from remarkablesync.ai.github_copilot_provider import (
     DEFAULT_COPILOT_ENDPOINT,
     GitHubCopilotProvider,
     _is_claude_model,
@@ -175,7 +175,7 @@ class TestEnsureCopilotToken:
         provider._token_expires_at = time.time() + 3600  # 1 hour from now
         assert provider._ensure_copilot_token() is True
 
-    @patch("src.ai.github_copilot_provider.requests.get")
+    @patch("remarkablesync.ai.github_copilot_provider.requests.get")
     def test_exchanges_token_successfully(self, mock_get):
         """Token exchange succeeds and extracts endpoint."""
         mock_resp = MagicMock()
@@ -194,7 +194,7 @@ class TestEnsureCopilotToken:
         assert provider._copilot_token is not None
         assert "api.test.githubcopilot.com" in provider._copilot_endpoint
 
-    @patch("src.ai.github_copilot_provider.requests.get")
+    @patch("remarkablesync.ai.github_copilot_provider.requests.get")
     def test_handles_404_copilot_unavailable(self, mock_get):
         """Returns False on 404 (Copilot not available)."""
         mock_resp = MagicMock()
@@ -204,7 +204,7 @@ class TestEnsureCopilotToken:
         provider = GitHubCopilotProvider(api_key="github-token")
         assert provider._ensure_copilot_token() is False
 
-    @patch("src.ai.github_copilot_provider.requests.get")
+    @patch("remarkablesync.ai.github_copilot_provider.requests.get")
     def test_handles_401_unauthorized(self, mock_get):
         """Returns False on 401/403 (unauthorized)."""
         mock_resp = MagicMock()
@@ -238,7 +238,7 @@ class TestGetAvailableModels:
         """Returns empty list without token."""
         assert get_available_models("") == []
 
-    @patch("src.ai.github_copilot_provider.requests.get")
+    @patch("remarkablesync.ai.github_copilot_provider.requests.get")
     def test_fetches_and_parses_models(self, mock_get):
         """Fetches models from API and parses response."""
         # First call: token exchange
@@ -274,7 +274,7 @@ class TestGetAvailableModels:
         assert "gpt-5-mini" in model_ids
         assert "claude-sonnet-4.5" in model_ids
 
-    @patch("src.ai.github_copilot_provider.requests.get")
+    @patch("remarkablesync.ai.github_copilot_provider.requests.get")
     def test_filters_vision_only_models(self, mock_get):
         """Filters to only vision-capable models when requested."""
         token_resp = MagicMock()
@@ -297,7 +297,7 @@ class TestGetAvailableModels:
         assert "claude-sonnet-4.5" in model_ids
         assert "text-only-model" not in model_ids
 
-    @patch("src.ai.github_copilot_provider.requests.get")
+    @patch("remarkablesync.ai.github_copilot_provider.requests.get")
     def test_handles_token_exchange_failure(self, mock_get):
         """Returns empty list on token exchange failure."""
         mock_resp = MagicMock()
@@ -310,7 +310,7 @@ class TestGetAvailableModels:
 class TestCheckCopilotAuth:
     """Tests for check_copilot_auth function."""
 
-    @patch("src.ai.github_copilot_provider.requests.get")
+    @patch("remarkablesync.ai.github_copilot_provider.requests.get")
     def test_returns_true_on_success(self, mock_get):
         """Returns (True, message) on successful auth."""
         mock_resp = MagicMock()
@@ -322,7 +322,7 @@ class TestCheckCopilotAuth:
         assert success is True
         assert "success" in message.lower() or message == ""
 
-    @patch("src.ai.github_copilot_provider.requests.get")
+    @patch("remarkablesync.ai.github_copilot_provider.requests.get")
     def test_returns_false_on_401(self, mock_get):
         """Returns (False, message) on 401."""
         mock_resp = MagicMock()
@@ -332,7 +332,7 @@ class TestCheckCopilotAuth:
         success, message = check_copilot_auth("bad-token")
         assert success is False
 
-    @patch("src.ai.github_copilot_provider.requests.get")
+    @patch("remarkablesync.ai.github_copilot_provider.requests.get")
     def test_returns_false_on_404(self, mock_get):
         """Returns (False, message) on 404 (no Copilot access)."""
         mock_resp = MagicMock()
@@ -385,7 +385,7 @@ class TestTranscribeHandwriting:
 class TestTranscribeAnthropicErrorHandling:
     """Tests that Copilot API error details are surfaced to the caller."""
 
-    @patch("src.ai.github_copilot_provider.requests.post")
+    @patch("remarkablesync.ai.github_copilot_provider.requests.post")
     def test_includes_response_body_in_error(self, mock_post):
         """A 400 response body (e.g. oversized image) is included in the raised error."""
         mock_resp = MagicMock()

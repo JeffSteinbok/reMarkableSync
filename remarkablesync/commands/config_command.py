@@ -9,14 +9,14 @@ from typing import Any, Dict, List
 
 import click
 
-from src.ai.model_defaults import (
+from remarkablesync.ai.model_defaults import (
     CLAUDE_MODEL,
     GEMINI_FLASH_MODEL,
     GEMINI_MODEL,
     GITHUB_WIZARD_MODEL,
 )
-from src.config import SYNC_ACTIONS, load_config, save_config
-from src.utils.console import print_warn
+from remarkablesync.config import SYNC_ACTIONS, load_config, save_config
+from remarkablesync.utils.console import print_warn
 
 
 def _print_status_message(message: str, success: bool = True) -> None:
@@ -36,7 +36,7 @@ def print_config_summary(cfg: dict, config_path=None) -> None:
     from rich.console import Console
     from rich.text import Text
 
-    from src.config import load_custom_instructions
+    from remarkablesync.config import load_custom_instructions
 
     console = Console(highlight=False)
 
@@ -107,8 +107,8 @@ def run_config_command(log_level: str = "NONE") -> int:
     Args:
         log_level: Log verbosity level (DBG, INF, WRN, ERR, NONE).
     """
-    from src.config import get_log_dir
-    from src.utils.logging import setup_logging
+    from remarkablesync.config import get_log_dir
+    from remarkablesync.utils.logging import setup_logging
 
     log_dir = get_log_dir()
     setup_logging(log_level, log_dir=log_dir)
@@ -181,8 +181,8 @@ def _run_wizard(current, inquirer) -> int:
         return 0
 
     # 2. Password
-    from src.backup.connection import ReMarkableConnection
-    from src.backup.credential_store import create_credential_store
+    from remarkablesync.backup.connection import ReMarkableConnection
+    from remarkablesync.backup.credential_store import create_credential_store
 
     password = ""
     password_saved_to_keyring = current.get("password_in_keyring", False)
@@ -306,7 +306,7 @@ def _run_wizard(current, inquirer) -> int:
             return 0
 
     # 4. Backup directory (internal data — defaults to AppData)
-    from src.config import _default_backup_dir
+    from remarkablesync.config import _default_backup_dir
 
     current_backup_dir = current.get("backup_dir", "")
     default_backup = current_backup_dir or _default_backup_dir()
@@ -353,7 +353,7 @@ def _run_wizard(current, inquirer) -> int:
     sync_actions = action_order[: action_order.index(chosen) + 1]
 
     # 6. PDF output directory (if PDF or OCR selected)
-    from src.config import _default_documents_dir
+    from remarkablesync.config import _default_documents_dir
 
     docs = _default_documents_dir()
     pdf_dir = current.get("pdf_dir", "")
@@ -430,7 +430,7 @@ def _run_wizard(current, inquirer) -> int:
 
         # Authenticate first so we can fetch models
         if ai_provider == "github":
-            from src.keyring_store import KEY_GITHUB_TOKEN, get_secret, set_secret
+            from remarkablesync.keyring_store import KEY_GITHUB_TOKEN, get_secret, set_secret
 
             existing = get_secret(KEY_GITHUB_TOKEN)
             if existing:
@@ -457,7 +457,7 @@ def _run_wizard(current, inquirer) -> int:
                     )
 
             # Model selection for GitHub - fetch available models
-            from src.ai.github_copilot_provider import get_available_models
+            from remarkablesync.ai.github_copilot_provider import get_available_models
 
             default_model = ai_model if ai_model else GITHUB_WIZARD_MODEL
             models = get_available_models(github_token, vision_only=True) if github_token else []
@@ -492,7 +492,7 @@ def _run_wizard(current, inquirer) -> int:
                 )
 
         elif ai_provider == "claude":
-            from src.keyring_store import KEY_CLAUDE_API_KEY, get_secret, set_secret
+            from remarkablesync.keyring_store import KEY_CLAUDE_API_KEY, get_secret, set_secret
 
             existing = get_secret(KEY_CLAUDE_API_KEY)
             if existing:
@@ -547,7 +547,7 @@ def _run_wizard(current, inquirer) -> int:
             )
 
         elif ai_provider == "google":
-            from src.keyring_store import KEY_GOOGLE_API_KEY, get_secret, set_secret
+            from remarkablesync.keyring_store import KEY_GOOGLE_API_KEY, get_secret, set_secret
 
             existing = get_secret(KEY_GOOGLE_API_KEY)
             if existing:
@@ -610,7 +610,7 @@ def _run_wizard(current, inquirer) -> int:
     # 8a. Custom OCR instructions (optional)
     ocr_custom_instructions = ""
     if ocr_enabled:
-        from src.config import get_custom_instructions_path
+        from remarkablesync.config import get_custom_instructions_path
 
         default_instructions_path = get_custom_instructions_path()
         current_instructions = current.get("ocr_custom_instructions", "")
@@ -770,7 +770,7 @@ def _run_wizard(current, inquirer) -> int:
         has_token = bool(github_token or claude_api_key or google_api_key)
         click.echo(f"  Token:      {'OK - saved in keyring' if has_token else '(not set)'}")
         # Show custom instructions status
-        from src.config import load_custom_instructions
+        from remarkablesync.config import load_custom_instructions
 
         custom_text = load_custom_instructions()
         if ocr_custom_instructions:
@@ -803,7 +803,7 @@ def _enable_wifi_ssh(password: str) -> str:
     import re
 
     try:
-        from src.backup.connection import USB_HOST, ReMarkableConnection
+        from remarkablesync.backup.connection import USB_HOST, ReMarkableConnection
     except ImportError:
         click.echo("  WRN - Could not import connection module.")
         return ""
@@ -863,7 +863,7 @@ def _get_folder_choices_live(
         return _get_cloud_folder_choices()
 
     try:
-        from src.backup.connection import USB_HOST, ReMarkableConnection
+        from remarkablesync.backup.connection import USB_HOST, ReMarkableConnection
     except ImportError:
         return []
 
@@ -931,7 +931,7 @@ def _get_folder_choices_live(
 
 def _get_cloud_folder_choices() -> List[Dict[str, Any]]:
     """Discover top-level folders through the read-only cloud adapter."""
-    from src.backup.cloud_connection import ReMarkableCloudConnection
+    from remarkablesync.backup.cloud_connection import ReMarkableCloudConnection
 
     conn = ReMarkableCloudConnection()
     try:
@@ -950,8 +950,8 @@ def _get_cloud_folder_choices() -> List[Dict[str, Any]]:
 
 def _configure_cloud_auth(inquirer) -> bool:
     """Guide the user through cloud pairing and verify the saved token."""
-    from src.backup.cloud_connection import ReMarkableCloudConnection
-    from src.utils.console import print_error, print_success
+    from remarkablesync.backup.cloud_connection import ReMarkableCloudConnection
+    from remarkablesync.utils.console import print_error, print_success
 
     conn = ReMarkableCloudConnection()
     try:
@@ -1018,7 +1018,7 @@ def _parse_folder_metadata(json_text: str, folders: List[str]) -> None:
 def _run_device_flow() -> str:
     """Run GitHub device code flow and return the token, or empty string on failure."""
     try:
-        from src.auth.github_device_flow import device_flow_authenticate
+        from remarkablesync.auth.github_device_flow import device_flow_authenticate
     except ImportError:
         click.echo("  Error: requests library required for GitHub auth.")
         return ""

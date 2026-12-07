@@ -12,8 +12,8 @@ import urllib.request
 from pathlib import Path
 from typing import Optional, Tuple
 
-from src.__version__ import __repository__, __version__
-from src.config import get_config_dir
+from remarkablesync.__version__ import __repository__, __version__
+from remarkablesync.config import get_config_dir
 
 # GitHub API endpoint for the latest release
 _REPO_API = "https://api.github.com/repos/JeffSteinbok/RemarkableSync/releases/latest"

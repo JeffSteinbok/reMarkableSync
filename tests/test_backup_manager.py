@@ -11,10 +11,10 @@ from unittest.mock import patch
 
 import pytest
 
-from src.backup import InMemoryCredentialStore, ReMarkableBackup
-from src.backup.metadata import FileMetadata
-from src.backup.protocols import TabletConfig
-from src.hybrid_converter import find_notebooks
+from remarkablesync.backup import InMemoryCredentialStore, ReMarkableBackup
+from remarkablesync.backup.metadata import FileMetadata
+from remarkablesync.backup.protocols import TabletConfig
+from remarkablesync.hybrid_converter import find_notebooks
 from tests.mock_connection import MockConnection
 
 # Tablet config pointing to fixture paths
@@ -245,7 +245,7 @@ class TestCredentialStoreIntegration:
 
     def test_backup_uses_injected_credential_store(self, tmp_path):
         """Connection can use InMemoryCredentialStore for testing."""
-        from src.backup.connection import ReMarkableConnection
+        from remarkablesync.backup.connection import ReMarkableConnection
 
         cred_store = InMemoryCredentialStore()
         cred_store.set_password("test", "user", "secret123")
@@ -339,7 +339,7 @@ class TestReMarkableBackupDoBackup:
 
     @pytest.mark.parametrize("templates", [False, True])
     def test_interrupted_backup_resumes_at_completed_files(self, tmp_path, monkeypatch, templates):
-        monkeypatch.setattr("src.backup.backup_manager.CHECKPOINT_INTERVAL", 2)
+        monkeypatch.setattr("remarkablesync.backup.backup_manager.CHECKPOINT_INTERVAL", 2)
         connection = MockConnection()
         backup = ReMarkableBackup(tmp_path, connection=connection, config={"folders": []})
         uuid = "11111111-2222-3333-4444-555555555555"

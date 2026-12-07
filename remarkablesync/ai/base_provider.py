@@ -66,7 +66,7 @@ def get_transcription_prompt() -> str:
     Returns:
         The complete transcription prompt.
     """
-    from src.config import load_custom_instructions
+    from remarkablesync.config import load_custom_instructions
 
     prompt = TRANSCRIPTION_PROMPT
     custom = load_custom_instructions()

@@ -17,9 +17,9 @@ from tests.mock_connection import MockConnection
 def test_runtime_storage_uses_local_platform_directories(monkeypatch, tmp_path, system):
     from pathlib import Path
 
-    from src.config import get_log_dir, get_runtime_dir
+    from remarkablesync.config import get_log_dir, get_runtime_dir
 
-    monkeypatch.setattr("src.config.platform.system", lambda: system)
+    monkeypatch.setattr("remarkablesync.config.platform.system", lambda: system)
     monkeypatch.setattr(Path, "home", lambda: tmp_path / "home")
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "local"))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
@@ -34,10 +34,10 @@ def test_runtime_storage_uses_local_platform_directories(monkeypatch, tmp_path, 
 
 
 def test_local_locks_preserve_per_backup_identity(monkeypatch, tmp_path):
-    from src.config import get_lock_dir
+    from remarkablesync.config import get_lock_dir
 
     runtime = tmp_path / "local"
-    monkeypatch.setattr("src.config.get_runtime_dir", lambda: runtime)
+    monkeypatch.setattr("remarkablesync.config.get_runtime_dir", lambda: runtime)
     backup = tmp_path / "OneDrive" / "backup"
 
     first = get_lock_dir(backup)
@@ -51,8 +51,8 @@ def test_local_locks_preserve_per_backup_identity(monkeypatch, tmp_path):
 def test_load_config_migrates_legacy_password_without_replacing_keyring(
     monkeypatch, tmp_path, stored_password
 ):
-    from src.backup.credential_store import InMemoryCredentialStore
-    from src.config import load_config
+    from remarkablesync.backup.credential_store import InMemoryCredentialStore
+    from remarkablesync.config import load_config
 
     path = tmp_path / "config.json"
     path.write_text(
@@ -63,9 +63,9 @@ def test_load_config_migrates_legacy_password_without_replacing_keyring(
     service, username = "reMarkableSync", "reMarkable_ssh"
     if stored_password is not None:
         credentials.set_password(service, username, stored_password)
-    monkeypatch.setattr("src.config.get_config_path", lambda: path)
+    monkeypatch.setattr("remarkablesync.config.get_config_path", lambda: path)
     monkeypatch.setattr(
-        "src.backup.credential_store.create_credential_store", lambda **_: credentials
+        "remarkablesync.backup.credential_store.create_credential_store", lambda **_: credentials
     )
 
     loaded = load_config()
@@ -158,10 +158,10 @@ class TestConfigModule:
     """Tests for the config save/load logic."""
 
     def test_load_defaults_when_no_file(self, tmp_path):
-        from src.config import DEFAULT_CONFIG, load_config
+        from remarkablesync.config import DEFAULT_CONFIG, load_config
 
         fake_path = tmp_path / "nonexistent" / "config.json"
-        with patch("src.config.get_config_path", return_value=fake_path):
+        with patch("remarkablesync.config.get_config_path", return_value=fake_path):
             config = load_config()
         assert config == DEFAULT_CONFIG
 
@@ -171,7 +171,7 @@ class TestConfigModule:
         Note: password field is intentionally stripped on save for security.
         Use password_in_keyring flag instead.
         """
-        from src.config import load_config, save_config
+        from remarkablesync.config import load_config, save_config
 
         fake_path = tmp_path / "remarkablesync" / "config.json"
         test_config = {
@@ -192,7 +192,7 @@ class TestConfigModule:
             "post_sync_command": "",
         }
 
-        with patch("src.config.get_config_path", return_value=fake_path):
+        with patch("remarkablesync.config.get_config_path", return_value=fake_path):
             save_config(test_config)
             loaded = load_config()
 
@@ -205,14 +205,14 @@ class TestConfigModule:
 
     def test_load_merges_new_keys(self, tmp_path):
         """Config saved with older version (missing keys) gets defaults merged."""
-        from src.config import load_config
+        from remarkablesync.config import load_config
 
         fake_path = tmp_path / "config.json"
         fake_path.parent.mkdir(parents=True, exist_ok=True)
         # Write a minimal config missing some keys
         fake_path.write_text(json.dumps({"connection_mode": "wifi"}))
 
-        with patch("src.config.get_config_path", return_value=fake_path):
+        with patch("remarkablesync.config.get_config_path", return_value=fake_path):
             loaded = load_config()
 
         assert loaded["connection_mode"] == "wifi"

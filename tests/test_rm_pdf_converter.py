@@ -9,7 +9,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from src.rm_pdf_converter import run_conversion
+from remarkablesync.rm_pdf_converter import run_conversion
 
 # ---------------------------------------------------------------------------
 # Fixtures & helpers
@@ -50,10 +50,10 @@ def _build_backup(tmp_path: Path, notebooks=None):
 
 
 # Patch targets used by most tests
-_PATCH_FIND = "src.rm_pdf_converter.find_notebooks"
-_PATCH_ORG = "src.rm_pdf_converter.organize_notebooks_by_structure"
-_PATCH_CONVERT = "src.rm_pdf_converter.convert_notebook"
-_PATCH_PROGRESS = "src.rm_pdf_converter.create_progress"
+_PATCH_FIND = "remarkablesync.rm_pdf_converter.find_notebooks"
+_PATCH_ORG = "remarkablesync.rm_pdf_converter.organize_notebooks_by_structure"
+_PATCH_CONVERT = "remarkablesync.rm_pdf_converter.convert_notebook"
+_PATCH_PROGRESS = "remarkablesync.rm_pdf_converter.create_progress"
 
 
 def _fake_progress():
@@ -187,7 +187,7 @@ class TestRunConversionUpdatedUuids:
     def test_none_updated_uuids_converts_all(self, tmp_path):
         nbs = [_make_notebook(uuid="a", v6_files=["x"])]
         with patch(
-            "src.rm_pdf_converter.convert_notebook",
+            "remarkablesync.rm_pdf_converter.convert_notebook",
             return_value={
                 "output_files": [Path("/fake.pdf")],
                 "page_pdfs": [],
@@ -220,7 +220,7 @@ class TestRunConversionUpdatedUuids:
         with (
             patch(_PATCH_FIND, side_effect=_fake_find),
             patch(_PATCH_ORG, side_effect=_passthrough_org),
-            patch("src.rm_pdf_converter.convert_notebook", side_effect=_fake_convert),
+            patch("remarkablesync.rm_pdf_converter.convert_notebook", side_effect=_fake_convert),
             _patch_progress(),
         ):
             run_conversion(bd, tmp_path / "output", updated_uuids={"nb-a"})
@@ -275,7 +275,7 @@ class TestRunConversionNotebookFilter:
         with (
             patch(_PATCH_FIND, return_value=notebooks),
             patch(_PATCH_ORG, side_effect=_passthrough_org),
-            patch("src.rm_pdf_converter.convert_notebook", side_effect=_fake_convert),
+            patch("remarkablesync.rm_pdf_converter.convert_notebook", side_effect=_fake_convert),
             _patch_progress(),
         ):
             success, _, _ = run_conversion(bd, tmp_path / "output", notebook_filter=notebook_filter)
@@ -342,7 +342,7 @@ class TestRunConversionFolderFilter:
         with (
             patch(_PATCH_FIND, return_value=notebooks),
             patch(_PATCH_ORG, return_value=org),
-            patch("src.rm_pdf_converter.convert_notebook", side_effect=_fake_convert),
+            patch("remarkablesync.rm_pdf_converter.convert_notebook", side_effect=_fake_convert),
             _patch_progress(),
         ):
             run_conversion(bd, tmp_path / "output", folder_filter=folder_filter)
@@ -401,7 +401,7 @@ class TestRunConversionSample:
         with (
             patch(_PATCH_FIND, return_value=nbs),
             patch(_PATCH_ORG, return_value=org),
-            patch("src.rm_pdf_converter.convert_notebook", side_effect=_fake_convert),
+            patch("remarkablesync.rm_pdf_converter.convert_notebook", side_effect=_fake_convert),
             _patch_progress(),
         ):
             run_conversion(bd, tmp_path / "output", sample=2)
@@ -426,7 +426,7 @@ class TestRunConversionErrorHandling:
         with (
             patch(_PATCH_FIND, return_value=nbs),
             patch(_PATCH_ORG, return_value=org),
-            patch("src.rm_pdf_converter.convert_notebook", side_effect=_bad_convert),
+            patch("remarkablesync.rm_pdf_converter.convert_notebook", side_effect=_bad_convert),
             _patch_progress(),
         ):
             # Should not raise
@@ -446,7 +446,7 @@ class TestRunConversionErrorHandling:
         with (
             patch(_PATCH_FIND, return_value=nbs),
             patch(_PATCH_ORG, return_value=org),
-            patch("src.rm_pdf_converter.convert_notebook", side_effect=_fake_convert),
+            patch("remarkablesync.rm_pdf_converter.convert_notebook", side_effect=_fake_convert),
             _patch_progress(),
         ):
             run_conversion(bd, out)
