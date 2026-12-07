@@ -8,10 +8,10 @@ from unittest.mock import MagicMock, patch
 import pytest
 import yaml
 
-from src.ai.base_provider import AIRateLimitError
-from src.hybrid_converter import find_notebooks
-from src.pdf_md_converter import MarkdownExporter
-from src.utils import sanitize_name
+from remarkablesync.ai.base_provider import AIRateLimitError
+from remarkablesync.hybrid_converter import find_notebooks
+from remarkablesync.pdf_md_converter import MarkdownExporter
+from remarkablesync.utils import sanitize_name
 
 
 def test_export_all_defers_remaining_notebooks_until_next_run(tmp_path):
@@ -149,7 +149,7 @@ def test_page_created_date_comes_from_backup_metadata(tmp_path, timestamps, expe
 
 
 def test_failed_ocr_is_not_reported_as_a_successful_export(tmp_path):
-    from src.ai.base_provider import AIProviderError
+    from remarkablesync.ai.base_provider import AIProviderError
 
     pdf = tmp_path / "page.pdf"
     _write_dummy_pdf(pdf)

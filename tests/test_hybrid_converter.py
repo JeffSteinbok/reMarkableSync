@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from src.hybrid_converter import (
+from remarkablesync.hybrid_converter import (
     _hash_file,
     copy_existing_pdf,
     find_notebooks,

@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 # Import the protocol to ensure MockConnection stays in sync
-from src.backup.protocols import DEFAULT_TABLET_CONFIG, TabletConfig
+from remarkablesync.backup.protocols import DEFAULT_TABLET_CONFIG, TabletConfig
 
 # Path to the fixture tablet filesystem
 FIXTURES_DIR = Path(__file__).parent / "fixtures" / "fake_tablet"

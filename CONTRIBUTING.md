@@ -58,7 +58,7 @@ pytest
 
 For coverage reports:
 ```bash
-pytest --cov=src
+pytest --cov=remarkablesync
 ```
 
 ## Making Changes
@@ -120,7 +120,7 @@ Examples:
 
 ```
 RemarkableSync/
-├── src/
+├── remarkablesync/
 │   ├── backup/         # SSH connection and backup logic
 │   ├── commands/       # CLI command implementations
 │   ├── converters/     # PDF conversion (v4, v5, v6 formats)

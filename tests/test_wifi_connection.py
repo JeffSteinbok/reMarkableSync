@@ -3,7 +3,7 @@
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-from src.backup.connection import USB_HOST, ReMarkableConnection, discover_tablet_host
+from remarkablesync.backup.connection import USB_HOST, ReMarkableConnection, discover_tablet_host
 
 
 class TestConnectionInit:
@@ -24,20 +24,22 @@ class TestConnectionInit:
     def test_wifi_without_wifi_host_falls_back_to_usb(self):
         """When Wi-Fi is requested but wifi_host is empty and discovery fails,
         the connection should fall back to the USB address."""
-        with patch("src.backup.connection.discover_tablet_host", return_value=None):
+        with patch("remarkablesync.backup.connection.discover_tablet_host", return_value=None):
             conn = ReMarkableConnection(use_wifi=True, wifi_host="")
         assert conn.host == USB_HOST
 
     def test_wifi_auto_discovery_used(self):
         """When Wi-Fi is requested without a wifi_host, auto-discovery is attempted."""
         discovered = "192.168.1.42"
-        with patch("src.backup.connection.discover_tablet_host", return_value=discovered):
+        with patch(
+            "remarkablesync.backup.connection.discover_tablet_host", return_value=discovered
+        ):
             conn = ReMarkableConnection(use_wifi=True, wifi_host="")
         assert conn.host == discovered
 
     def test_wifi_flag_ignored_when_not_set(self):
         """An explicit host with use_wifi=False should not trigger discovery."""
-        with patch("src.backup.connection.discover_tablet_host") as mock_discover:
+        with patch("remarkablesync.backup.connection.discover_tablet_host") as mock_discover:
             conn = ReMarkableConnection(host="10.11.99.1", use_wifi=False)
         mock_discover.assert_not_called()
         assert conn.host == "10.11.99.1"
@@ -61,9 +63,9 @@ class TestBackupManagerHostPropagation:
     """Verify ReMarkableBackup passes connection params to ReMarkableConnection."""
 
     def test_host_propagated(self):
-        from src.backup.backup_manager import ReMarkableBackup
+        from remarkablesync.backup.backup_manager import ReMarkableBackup
 
-        with patch("src.backup.backup_manager.ReMarkableConnection") as MockConn:
+        with patch("remarkablesync.backup.backup_manager.ReMarkableConnection") as MockConn:
             MockConn.return_value = MagicMock()
             import tempfile
 
@@ -79,9 +81,9 @@ class TestBackupManagerHostPropagation:
             assert call_kwargs.get("use_wifi") is False
 
     def test_wifi_propagated(self):
-        from src.backup.backup_manager import ReMarkableBackup
+        from remarkablesync.backup.backup_manager import ReMarkableBackup
 
-        with patch("src.backup.backup_manager.ReMarkableConnection") as MockConn:
+        with patch("remarkablesync.backup.backup_manager.ReMarkableConnection") as MockConn:
             MockConn.return_value = MagicMock()
             import tempfile
 

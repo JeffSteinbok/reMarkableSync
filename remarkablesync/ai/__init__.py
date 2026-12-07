@@ -1,7 +1,7 @@
 """AI provider package for RemarkableSync.
 
 Exposes :func:`get_provider` as a simple factory and re-exports the three
-public classes so callers can import them directly from ``src.ai``.
+public classes so callers can import them directly from ``remarkablesync.ai``.
 """
 
 from typing import Any

@@ -7,9 +7,9 @@ from unittest.mock import Mock
 import pytest
 from pypdf import PdfReader, PdfWriter
 
-from src.commands.pipeline import run_pipeline
-from src.rm_pdf_converter import run_conversion
-from src.utils.output_paths import NotebookOutputPaths
+from remarkablesync.commands.pipeline import run_pipeline
+from remarkablesync.rm_pdf_converter import run_conversion
+from remarkablesync.utils.output_paths import NotebookOutputPaths
 
 
 def _metadata(
@@ -70,9 +70,9 @@ def test_collisions_survive_filtered_conversion_and_markdown_export(tmp_path, mo
     assert paths_by_width[300] == pdf_dir / "Work" / "Unique.pdf"
 
     # Exercise the CLI pipeline's merged-PDF fallback without contacting the tablet or AI.
-    monkeypatch.setattr("src.config.get_log_dir", lambda: tmp_path / "logs")
-    monkeypatch.setattr("src.config.load_config", lambda: {"pdf_dir": str(pdf_dir)})
-    monkeypatch.setattr("src.commands.pipeline.setup_logging", Mock())
+    monkeypatch.setattr("remarkablesync.config.get_log_dir", lambda: tmp_path / "logs")
+    monkeypatch.setattr("remarkablesync.config.load_config", lambda: {"pdf_dir": str(pdf_dir)})
+    monkeypatch.setattr("remarkablesync.commands.pipeline.setup_logging", Mock())
     for page in (backup / "PagePDFs").glob("*/*.pdf"):
         page.unlink()
 
@@ -125,9 +125,9 @@ def test_notebook_rename_keeps_existing_destinations(tmp_path, monkeypatch):
 def _sync_setup(tmp_path, monkeypatch, backup):
     pdf_dir = tmp_path / "pdf"
     md_dir = tmp_path / "markdown"
-    monkeypatch.setattr("src.config.get_log_dir", lambda: tmp_path / "logs")
-    monkeypatch.setattr("src.config.load_config", lambda: {"pdf_dir": str(pdf_dir)})
-    monkeypatch.setattr("src.commands.pipeline.setup_logging", Mock())
+    monkeypatch.setattr("remarkablesync.config.get_log_dir", lambda: tmp_path / "logs")
+    monkeypatch.setattr("remarkablesync.config.load_config", lambda: {"pdf_dir": str(pdf_dir)})
+    monkeypatch.setattr("remarkablesync.commands.pipeline.setup_logging", Mock())
 
     def export():
         return run_pipeline(
@@ -302,7 +302,7 @@ def test_saved_destinations_are_rechecked_for_filesystem_aliases(
         {"uuid": second, "name": names[1], "folder_path": "Work"},
     ]
     probe = Mock(return_value=(False, False))
-    monkeypatch.setattr("src.utils.output_paths._filesystem_aliases", probe)
+    monkeypatch.setattr("remarkablesync.utils.output_paths._filesystem_aliases", probe)
     original = NotebookOutputPaths(backup, output, inventory, pdf=pdf)
     original.save([first, second])
     assert original[second] == Path("Work") / names[1]
