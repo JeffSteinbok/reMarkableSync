@@ -72,7 +72,7 @@ A complete build and distribution system that packages RemarkableSync as self-co
 ### Dependencies Bundled
 - Python 3.11 runtime
 - paramiko, scp (for SSH/SCP connections)
-- click, tqdm (for CLI interface)
+- click (for CLI interface)
 - cryptography (for secure connections)
 - All converters and backup modules
 

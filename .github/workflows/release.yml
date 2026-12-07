@@ -159,9 +159,9 @@ jobs:
 
       - name: Install dependencies
         run: |
-          python -m pip install --upgrade pip
-          pip install pkgconf pyinstaller
-          pip install -r requirements.txt
+          python -m pip install -c requirements-constraints.txt --upgrade pip
+          pip install -c requirements-constraints.txt pkgconf
+          pip install -c requirements-constraints.txt --build-constraint requirements-constraints.txt -r requirements.txt pyinstaller
 
       - name: Build and verify Windows ZIP
         uses: ./.github/actions/build-windows-zip
@@ -211,9 +211,8 @@ jobs:
 
       - name: Install dependencies
         run: |
-          python -m pip install --upgrade pip
-          pip install pyinstaller
-          pip install -r requirements.txt
+          python -m pip install -c requirements-constraints.txt --upgrade pip
+          pip install -c requirements-constraints.txt --build-constraint requirements-constraints.txt -r requirements.txt pyinstaller
 
       - name: Build and verify macOS ZIP
         uses: ./.github/actions/build-macos-zip

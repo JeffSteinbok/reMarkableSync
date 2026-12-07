@@ -79,7 +79,7 @@ def test_watch_retries_failed_export_and_passes_pdf_folder(monkeypatch, tmp_path
 
 def test_watch_resumes_only_unfinished_pages_after_disconnect(tmp_path, monkeypatch):
     from click.testing import CliRunner
-    from PyPDF2 import PdfWriter
+    from pypdf import PdfWriter
 
     import reMarkableSync as entry
     from src.ai.base_provider import AIRateLimitError
