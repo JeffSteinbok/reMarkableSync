@@ -38,7 +38,7 @@ def _minimal_rm(header: bytes) -> bytes:
 @pytest.mark.parametrize("backup_command", ["backup", "sync"])
 def test_pdf_converts_only_notebooks_changed_in_last_backup(tmp_path, monkeypatch, backup_command):
     from click.testing import CliRunner
-    from PyPDF2 import PdfWriter
+    from pypdf import PdfWriter
 
     import reMarkableSync as entry
     from src.backup import ReMarkableBackup

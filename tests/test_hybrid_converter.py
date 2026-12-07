@@ -250,7 +250,7 @@ class TestMergePdfs:
     def test_merge_creates_output(self, tmp_path):
         """merge_pdfs creates output file from valid PDFs."""
         # Create minimal valid PDFs
-        from PyPDF2 import PdfWriter
+        from pypdf import PdfWriter
 
         pdf1 = tmp_path / "page1.pdf"
         pdf2 = tmp_path / "page2.pdf"
@@ -270,7 +270,7 @@ class TestMergePdfs:
 
     def test_merge_skips_missing_files(self, tmp_path):
         """merge_pdfs skips non-existent files."""
-        from PyPDF2 import PdfWriter
+        from pypdf import PdfWriter
 
         pdf1 = tmp_path / "exists.pdf"
         writer = PdfWriter()
@@ -297,7 +297,7 @@ class TestMergePdfs:
 
     def test_merge_creates_parent_dirs(self, tmp_path):
         """merge_pdfs creates parent directories."""
-        from PyPDF2 import PdfWriter
+        from pypdf import PdfWriter
 
         pdf1 = tmp_path / "page1.pdf"
         writer = PdfWriter()
