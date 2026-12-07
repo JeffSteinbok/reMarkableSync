@@ -20,7 +20,7 @@ import logging
 import os
 from contextlib import nullcontext
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Set, Tuple
+from typing import Any, Callable, Dict, Optional, Set, Tuple
 
 import paramiko
 from scp import SCPException
@@ -458,76 +458,6 @@ class ReMarkableBackup:  # pylint: disable=too-many-instance-attributes
         finally:
             if self.metadata.dirty:
                 self.metadata.save()
-
-    def find_notebooks(self) -> List[Dict]:
-        """Find and parse notebook metadata.
-
-        Scans the backup directory for .metadata files and extracts
-        notebook information including name, type, and associated files.
-
-        Returns:
-            List of dictionaries containing notebook information
-        """
-        notebooks = []
-
-        # Look for .metadata files which indicate notebooks/documents
-        for metadata_file in self.files_dir.glob("*.metadata"):
-            try:
-                with open(metadata_file, "r", encoding="utf-8") as f:
-                    metadata = json.load(f)
-
-                uuid = metadata_file.stem
-                notebook_info = {
-                    "uuid": uuid,
-                    "name": metadata.get("visibleName", "Untitled"),
-                    "type": metadata.get("type", "unknown"),
-                    "parent": metadata.get("parent", ""),
-                    "metadata_file": metadata_file,
-                    "content_file": self.files_dir / f"{uuid}.content",
-                    "rm_files": list(self.files_dir.glob(f"{uuid}/*.rm")),
-                    "pagedata_files": list(self.files_dir.glob(f"{uuid}/*.json")),
-                }
-
-                if notebook_info["content_file"].exists():
-                    notebooks.append(notebook_info)
-
-            except (OSError, json.JSONDecodeError) as e:
-                logging.warning("Failed to parse %s: %s", metadata_file, e)
-
-        return notebooks
-
-    def convert_to_pdf(self, notebook: Dict) -> Optional[Path]:
-        """Convert notebook to PDF using available tools.
-
-        Creates a placeholder metadata file for the notebook.
-        In a full implementation, this would integrate with PDF conversion tools.
-
-        Args:
-            notebook: Dictionary containing notebook information
-
-        Returns:
-            Optional[Path]: Path to created file, None on error
-        """
-        output_path = self.backup_dir / "PDF" / f"{notebook['name']}.pdf"
-
-        # For now, create a placeholder PDF indicating conversion is needed
-        # In a real implementation, you would integrate with rm2pdf or rmc
-        try:
-            with open(output_path.with_suffix(".txt"), "w", encoding="utf-8") as f:
-                f.write(f"Notebook: {notebook['name']}\n")
-                f.write(f"UUID: {notebook['uuid']}\n")
-                f.write(f"Type: {notebook['type']}\n")
-                f.write(f"RM Files: {len(notebook['rm_files'])}\n")
-                f.write(f"Pages: {len(notebook['pagedata_files'])}\n")
-                f.write("\nTo convert to PDF, you'll need to install rmc or rm2pdf tools\n")
-                f.write("See: https://github.com/ricklupton/rmc\n")
-
-            logging.info("Created metadata for %s", notebook["name"])
-            return output_path.with_suffix(".txt")
-
-        except OSError as e:
-            logging.error("Failed to create PDF metadata for %s: %s", notebook["name"], e)
-            return None
 
     def run_backup(
         self,

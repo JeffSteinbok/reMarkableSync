@@ -67,7 +67,6 @@ omit = [
     "*/tests/*",
     "*/__pycache__/*",
     "*/venv/*",
-    "*/src/utils/watch_utils.py",
 ]
 
 [tool.coverage.report]
