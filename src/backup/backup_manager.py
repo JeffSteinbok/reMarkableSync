@@ -120,14 +120,15 @@ class ReMarkableBackup:  # pylint: disable=too-many-instance-attributes
         return load_config()
 
     def _resolve_allowed_uuids(
-        self, *, trashed_uuids: Optional[Set[str]] = None
+        self, *, trash_metadata: Optional[Dict[str, dict]] = None
     ) -> Optional[Set[str]]:
         """Resolve which notebook UUIDs belong to the configured folder filter.
 
         Reads .metadata files from the tablet over SSH (already connected)
         to determine folder hierarchy, then returns UUIDs that belong to
         selected folders. Returns None if no filter is configured.
-        Populates trashed_uuids when supplied so local metadata can be refreshed.
+        Populates trash_metadata by relative filename when supplied so local
+        metadata can be refreshed.
         """
         config = self._get_config()
         folder_names = config.get("folders", [])
@@ -197,8 +198,8 @@ class ReMarkableBackup:  # pylint: disable=too-many-instance-attributes
         allowed = set()
         for uuid, meta in metadata_cache.items():
             if is_trashed(uuid, metadata_cache):
-                if trashed_uuids is not None:
-                    trashed_uuids.add(uuid)
+                if trash_metadata is not None:
+                    trash_metadata[f"{uuid}.metadata"] = meta
                 continue
             parent = meta.get("parent", "")
             # Root-level items (no parent)
@@ -226,8 +227,8 @@ class ReMarkableBackup:  # pylint: disable=too-many-instance-attributes
         logging.info("Starting file backup...")
 
         try:
-            trashed_uuids: Set[str] = set()
-            allowed_uuids = self._resolve_allowed_uuids(trashed_uuids=trashed_uuids)
+            trash_metadata: Dict[str, dict] = {}
+            allowed_uuids = self._resolve_allowed_uuids(trash_metadata=trash_metadata)
 
             # Get list of remote files
             from src.utils.console import console
@@ -252,7 +253,7 @@ class ReMarkableBackup:  # pylint: disable=too-many-instance-attributes
                     first = parts[0].split(".")[0]
                     if len(first) == 36:
                         # Refresh trash metadata so cached notebooks stop appearing in exports.
-                        if rel == f"{first}.metadata" and first in trashed_uuids:
+                        if rel in trash_metadata:
                             return True
                         return first in allowed_uuids
                     return True  # Non-UUID files (e.g. version) always synced
@@ -271,7 +272,13 @@ class ReMarkableBackup:  # pylint: disable=too-many-instance-attributes
                 relative_path = os.path.relpath(remote_file["path"], self.remote_xochitl_dir)
                 local_path = self.files_dir / relative_path
 
-                if self.metadata.should_sync_file(remote_file, local_path):
+                needs_sync = self.metadata.should_sync_file(remote_file, local_path)
+                if not needs_sync and relative_path in trash_metadata:
+                    # Matching size and mtime do not prove that cached ancestry is current.
+                    needs_sync = self._trash_metadata_changed(
+                        local_path, trash_metadata[relative_path]
+                    )
+                if needs_sync:
                     files_to_sync.append((remote_file, local_path))
 
             self.connection.reconcile_missing_files(
@@ -376,6 +383,19 @@ class ReMarkableBackup:  # pylint: disable=too-many-instance-attributes
         except (paramiko.SSHException, OSError) as e:
             logging.error("Backup failed: %s", e)
             return False, set(), {}
+
+    @staticmethod
+    def _trash_metadata_changed(local_path: Path, remote_metadata: dict) -> bool:
+        """Check the fields used to resolve trash status from the local backup."""
+        try:
+            local_metadata = json.loads(local_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return True
+        return (
+            not isinstance(local_metadata, dict)
+            or local_metadata.get("parent", "") != remote_metadata.get("parent", "")
+            or (local_metadata.get("deleted") is True) != (remote_metadata.get("deleted") is True)
+        )
 
     def _do_backup_templates(self) -> bool:
         """Backup template files from reMarkable tablet. Assumes connection is already open."""
