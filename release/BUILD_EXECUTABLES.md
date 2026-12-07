@@ -4,6 +4,12 @@ This guide explains how to build self-contained executables for macOS and Window
 
 **Note: This tool has been tested exclusively on reMarkable 2. Compatibility with reMarkable 1 is not guaranteed.**
 
+For current package versions, use the [Homebrew tap](https://github.com/JeffSteinbok/homebrew-remarkablesync)
+or the [GitHub Releases page](https://github.com/JeffSteinbok/reMarkableSync/releases/latest).
+The in-repo Homebrew formula is a template whose URL and checksum the release
+workflow replaces before updating the tap. The WinGet manifests in
+`release/winget/` are a snapshot for v2.1.5.
+
 ## Overview
 
 The RemarkableSync project provides a unified command-line tool:
@@ -163,7 +169,7 @@ The compiled installer (`RemarkableSync-Setup-<version>.exe`) is placed in
 
 # Test individual commands
 ./dist/RemarkableSync backup --help
-./dist/RemarkableSync convert --help
+./dist/RemarkableSync pdf --help
 ./dist/RemarkableSync sync --help
 ```
 
@@ -177,7 +183,7 @@ dist\RemarkableSync.exe --help
 
 REM Test individual commands
 dist\RemarkableSync.exe backup --help
-dist\RemarkableSync.exe convert --help
+dist\RemarkableSync.exe pdf --help
 dist\RemarkableSync.exe sync --help
 ```
 
@@ -250,28 +256,28 @@ For detailed usage instructions, refer to the [README.md](README.md) file includ
 **Backup only:**
 ```bash
 # macOS
-./RemarkableSync backup -d ./my_backup -v
+./RemarkableSync backup -d ./my_backup --log-level DBG
 
 # Windows
-RemarkableSync.exe backup -d .\my_backup -v
+RemarkableSync.exe backup -d .\my_backup --log-level DBG
 ```
 
 **Convert only:**
 ```bash
 # macOS
-./RemarkableSync convert -d ./my_backup -v
+./RemarkableSync pdf -d ./my_backup --log-level DBG
 
 # Windows
-RemarkableSync.exe convert -d .\my_backup -v
+RemarkableSync.exe pdf -d .\my_backup --log-level DBG
 ```
 
 **Full sync with options:**
 ```bash
 # macOS
-./RemarkableSync sync --force-backup --force-convert -v
+./RemarkableSync sync --force-backup --force-convert --log-level DBG
 
 # Windows
-RemarkableSync.exe sync --force-backup --force-convert -v
+RemarkableSync.exe sync --force-backup --force-convert --log-level DBG
 ```
 
 ## Troubleshooting Build Issues

@@ -10,7 +10,7 @@ Re-run the command that caused the issue with `--log-level DBG`:
 # Examples:
 reMarkableSync sync --log-level DBG
 reMarkableSync sync --wifi --log-level DBG
-reMarkableSync convert --log-level DBG
+reMarkableSync pdf --log-level DBG
 ```
 
 This does two things:
