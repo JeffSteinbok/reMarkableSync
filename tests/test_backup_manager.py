@@ -174,8 +174,9 @@ class TestReMarkableBackupResolveUUIDs:
         assert result is None or isinstance(result, set)
 
     @pytest.mark.parametrize("folder_update", [{"parent": "trash"}, {"deleted": True}])
+    @pytest.mark.parametrize("same_stat", [False, True], ids=["uncached-stat", "same-stat"])
     def test_filtered_backup_refreshes_trash_metadata_for_cached_notebooks(
-        self, tmp_path, monkeypatch, folder_update
+        self, tmp_path, monkeypatch, folder_update, same_stat
     ):
         tablet = tmp_path / "tablet"
         xochitl = tablet / "xochitl"
@@ -204,9 +205,23 @@ class TestReMarkableBackupResolveUUIDs:
             connection=connection,
             config={"folders": ["Work", "(Root)"]},
         )
-        (backup.files_dir / f"{folder}.metadata").write_text(
-            json.dumps({"type": "CollectionType", "visibleName": "Work"}), encoding="utf-8"
+        cached_folder = backup.files_dir / f"{folder}.metadata"
+        cached_folder.write_text(
+            json.dumps({"type": "CollectionType", "visibleName": "Work"}).ljust(
+                (xochitl / cached_folder.name).stat().st_size
+            ),
+            encoding="utf-8",
         )
+        if same_stat:
+            # Model an earlier copy with the same byte size and reported mtime.
+            remote_folder = next(
+                entry
+                for entry in connection.list_files(backup.remote_xochitl_dir)
+                if entry["path"].endswith(f"/{cached_folder.name}")
+            )
+            assert cached_folder.stat().st_size == remote_folder["size"]
+            backup.metadata.update_file_metadata(remote_folder, cached_folder)
+            assert not backup.metadata.should_sync_file(remote_folder, cached_folder)
         (backup.files_dir / f"{notebook}.metadata").write_text(
             json.dumps(remote_metadata[notebook]), encoding="utf-8"
         )
@@ -218,6 +233,7 @@ class TestReMarkableBackupResolveUUIDs:
         assert backup._do_backup_files()[0]
         assert list(cached_pages.iterdir()) == [cached_pages / "cached.rm"]
         assert not find_notebooks(backup.backup_dir)
+        assert backup._do_backup_files()[1] == set()
 
 
 class TestCredentialStoreIntegration:
