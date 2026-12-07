@@ -101,6 +101,7 @@ def find_notebooks(backup_dir: Path) -> NotebookInventory:
         - type: DocumentType or CollectionType (folder)
         - parent: UUID of parent folder (empty if root level)
         - metadata_file: Path to the .metadata file
+        - createdTime, lastModified: Raw timestamps from the notebook metadata, if available
         - rm_files: List of all .rm files for this notebook
         - v5_files, v6_files, v4_files, v3_files: Files categorized by version
         - pdf_files: Any existing PDF files in the notebook directory
@@ -136,6 +137,8 @@ def find_notebooks(backup_dir: Path) -> NotebookInventory:
                     "type": notebook_type,
                     "parent": metadata.get("parent", ""),
                     "metadata_file": metadata_file,
+                    "createdTime": metadata.get("createdTime"),
+                    "lastModified": metadata.get("lastModified"),
                     "rm_files": list(files_dir.glob(f"{uuid}/*.rm")),
                     "pdf_files": list(files_dir.glob(f"{uuid}/*.pdf")),
                 }

@@ -19,9 +19,11 @@ import hashlib
 import json
 import logging
 import tempfile
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple
+
+import yaml
 
 from .ocr.ocr_engine import OCREngine
 from .utils import sanitize_name
@@ -132,26 +134,17 @@ class MarkdownExporter:
     # ------------------------------------------------------------------
 
     @staticmethod
-    def _build_frontmatter(
-        notebook_name: str,
-        notebook_uuid: str,
-        folder_path: str,
-        tags: List[str],
-    ) -> str:
-        """Return a YAML frontmatter block."""
-        now = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-        tag_lines = "\n".join(f"  - {t}" for t in tags)
-        return (
-            "---\n"
-            f"title: {notebook_name}\n"
-            f"source: reMarkable\n"
-            f"remarkable_id: {notebook_uuid}\n"
-            f"folder: {folder_path or '/'}\n"
-            f"created: {now}\n"
-            f"tags:\n"
-            f"{tag_lines}\n"
-            "---\n\n"
-        )
+    def _notebook_created_date(notebook: Dict) -> Optional[date]:
+        """Read the notebook's UTC date from the tablet's millisecond timestamps."""
+        for key in ("createdTime", "lastModified"):
+            value = notebook.get(key)
+            if type(value) not in (str, int):
+                continue
+            try:
+                return datetime.fromtimestamp(int(value) / 1000, tz=timezone.utc).date()
+            except (ValueError, OverflowError, OSError):
+                continue
+        return None
 
     def _build_page_markdown(
         self,
@@ -163,12 +156,10 @@ class MarkdownExporter:
         page_text: str,
         page_image: Optional[Path] = None,
         page_id: Optional[str] = None,
+        created: Optional[date] = None,
     ) -> str:
         """Build Markdown content for a single page."""
         lines: List[str] = []
-
-        now = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-        tag_lines = "\n".join(f"  - {t}" for t in self.tags)
 
         # Determine AI provider/model from OCR engine
         ai_provider = ""
@@ -178,24 +169,25 @@ class MarkdownExporter:
             ai_model = getattr(provider, "model", "")
             ai_provider = type(provider).__name__
 
-        props = (
-            "---\n"
-            f'title: "{title}"\n'
-            f"source: reMarkable\n"
-            f"remarkable_id: {notebook_uuid}\n"
-            f"notebook: {notebook_name}\n"
-            f"folder: {folder_path or '/'}\n"
-            f"page: {page_num}\n"
-            f"created: {now}\n"
-        )
+        props = {
+            "title": title,
+            "source": "reMarkable",
+            "remarkable_id": notebook_uuid,
+            "notebook": notebook_name,
+            "folder": folder_path or "/",
+            "page": page_num,
+        }
+        if created is not None:
+            props["created"] = created
         if page_id:
-            props += f"remarkable_page_id: {page_id}\n"
+            props["remarkable_page_id"] = page_id
         if ai_provider:
-            props += f"ai_provider: {ai_provider}\n"
+            props["ai_provider"] = ai_provider
         if ai_model:
-            props += f"ai_model: {ai_model}\n"
-        props += f"tags:\n{tag_lines}\n---\n\n"
-        lines.append(props)
+            props["ai_model"] = str(ai_model)
+        props["tags"] = self.tags
+        frontmatter = yaml.safe_dump(props, sort_keys=False, allow_unicode=True)
+        lines.append(f"---\n{frontmatter}---\n\n")
 
         if page_text.strip():
             # Strip leading H1 if it matches the title (already in frontmatter)
@@ -301,16 +293,29 @@ class MarkdownExporter:
                 with path.open(encoding="utf-8") as note:
                     if note.readline().rstrip() != "---":
                         continue
-                    fields = {}
+                    frontmatter = []
                     for line in note:
-                        if line.rstrip() == "---":
+                        if line.rstrip("\r\n") == "---":
                             break
-                        key, _, value = line.rstrip().partition(": ")
-                        fields[key] = value
+                        frontmatter.append(line)
                     else:
                         continue
+                try:
+                    fields = yaml.safe_load("".join(frontmatter))
+                except (yaml.YAMLError, ValueError):
+                    fields = None
+                if (
+                    not isinstance(fields, dict)
+                    or not isinstance(fields.get("remarkable_id"), str)
+                    or not isinstance(fields.get("remarkable_page_id", ""), str)
+                ):
+                    # Older exports may have invalid YAML or IDs that YAML reads as numbers.
+                    fields = dict(
+                        line.rstrip().split(": ", 1) for line in frontmatter if ": " in line
+                    )
+                    fields["title"] = fields.get("title", "").removeprefix('"').removesuffix('"')
                 page_num = int(fields.get("page", ""))
-            except (OSError, ValueError):
+            except (OSError, OverflowError, TypeError, ValueError):
                 continue
             if fields.get("source") != "reMarkable" or fields.get("remarkable_id") != notebook_id:
                 continue
@@ -318,8 +323,9 @@ class MarkdownExporter:
             if path.stem != prefix and not path.stem.startswith(f"{prefix} - "):
                 continue
             page_id = fields.get("remarkable_page_id")
-            if page_id:
-                title = sanitize_name(fields.get("title", "").removeprefix('"').removesuffix('"'))
+            if isinstance(page_id, str) and page_id:
+                raw_title = fields.get("title")
+                title = sanitize_name(raw_title) if isinstance(raw_title, str) else ""
                 expected_stem = f"{prefix} - {title}" if title else prefix
                 matches_stem = path.stem == expected_stem or (
                     title == f"Page {page_num}" and path.stem == prefix
@@ -408,6 +414,7 @@ class MarkdownExporter:
         uuid = notebook["uuid"]
         name = notebook["name"]
         folder_path = notebook.get("folder_path", "")
+        created = self._notebook_created_date(notebook)
 
         if output_stem is None:
             output_stem = notebook_output_stem(notebook, pdf=False)
@@ -558,6 +565,7 @@ class MarkdownExporter:
                     page_text=page_text,
                     page_image=page_image,
                     page_id=page_id,
+                    created=created,
                 )
 
                 stem = f"{pg_idx:03d}"
