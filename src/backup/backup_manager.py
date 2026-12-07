@@ -222,6 +222,8 @@ class ReMarkableBackup:  # pylint: disable=too-many-instance-attributes
     def _do_backup_files(
         self,
         on_updated: Optional[Callable[[Set[str], Dict[str, Optional[Set[str]]]], None]] = None,
+        *,
+        force: bool = False,
     ) -> Tuple[bool, Set[str], Dict[str, Set[str]]]:  # pylint: disable=too-many-branches
         """Backup files from reMarkable tablet. Assumes connection is already open."""
         logging.info("Starting file backup...")
@@ -272,7 +274,7 @@ class ReMarkableBackup:  # pylint: disable=too-many-instance-attributes
                 relative_path = os.path.relpath(remote_file["path"], self.remote_xochitl_dir)
                 local_path = self.files_dir / relative_path
 
-                needs_sync = self.metadata.should_sync_file(remote_file, local_path)
+                needs_sync = force or self.metadata.should_sync_file(remote_file, local_path)
                 if not needs_sync and relative_path in trash_metadata:
                     # Matching size and mtime do not prove that cached ancestry is current.
                     needs_sync = self._trash_metadata_changed(
@@ -292,7 +294,8 @@ class ReMarkableBackup:  # pylint: disable=too-many-instance-attributes
                 logging.info("All files are up to date")
                 return True, set(), {}
 
-            print(f"  Downloading {len(files_to_sync)} changed files...")
+            file_description = "files" if force else "changed files"
+            print(f"  Downloading {len(files_to_sync)} {file_description}...")
 
             # Track which notebooks have been updated
             updated_notebooks = set()
@@ -397,7 +400,7 @@ class ReMarkableBackup:  # pylint: disable=too-many-instance-attributes
             or (local_metadata.get("deleted") is True) != (remote_metadata.get("deleted") is True)
         )
 
-    def _do_backup_templates(self) -> bool:
+    def _do_backup_templates(self, *, force: bool = False) -> bool:
         """Backup template files from reMarkable tablet. Assumes connection is already open."""
         logging.info("Starting template backup...")
 
@@ -415,7 +418,7 @@ class ReMarkableBackup:  # pylint: disable=too-many-instance-attributes
                 relative_path = os.path.relpath(remote_file["path"], self.remote_templates_dir)
                 local_path = self.templates_dir / relative_path
 
-                if self.metadata.should_sync_file(remote_file, local_path):
+                if force or self.metadata.should_sync_file(remote_file, local_path):
                     files_to_sync.append((remote_file, local_path))
 
             if not files_to_sync:
@@ -528,6 +531,8 @@ class ReMarkableBackup:  # pylint: disable=too-many-instance-attributes
         convert_to_pdf: bool = False,
         backup_templates: bool = True,
         on_updated: Optional[Callable[[Set[str], Dict[str, Optional[Set[str]]]], None]] = None,
+        *,
+        force: bool = False,
     ) -> Tuple[bool, Set[str], Dict[str, Set[str]]]:
         """Run complete backup process with optional PDF conversion.
 
@@ -536,6 +541,7 @@ class ReMarkableBackup:  # pylint: disable=too-many-instance-attributes
             convert_to_pdf: If True, automatically convert notebooks to PDF using hybrid converter
             backup_templates: If True, backup template files from the tablet (default: True)
             on_updated: Record downloaded notebook changes before saving sync metadata.
+            force: Download all selected files, even if they are already up to date.
 
         Returns:
             Tuple of (success, updated_notebook_uuids, updated_pages)
@@ -549,12 +555,14 @@ class ReMarkableBackup:  # pylint: disable=too-many-instance-attributes
         updated_pages: Dict[str, Set[str]] = {}
 
         try:
-            success, updated_notebook_uuids, updated_pages = self._do_backup_files(on_updated)
+            success, updated_notebook_uuids, updated_pages = self._do_backup_files(
+                on_updated, force=force
+            )
             if not success:
                 return False, set(), {}
 
             if backup_templates:
-                templates_success = self._do_backup_templates()
+                templates_success = self._do_backup_templates(force=force)
                 if not templates_success:
                     logging.warning("Template backup failed, but continuing with main backup")
         finally:

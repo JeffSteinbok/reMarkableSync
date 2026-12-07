@@ -143,6 +143,7 @@ def run_pipeline(
             backup_callbacks = {"on_updated": pending.add_backup} if pending is not None else {}
             success, updated_uuids, updated_pages = backup_tool.run_backup(
                 backup_templates=True,
+                force=force_backup,
                 **backup_callbacks,
             )
             if (
@@ -308,7 +309,7 @@ def run_pipeline(
             logging.exception("Could not initialise AI provider: %s", exc)
             return 1
     elif use_ai_ocr:
-        print_warn("  WRN - --use-ai-ocr set but no --ai-provider given. OCR skipped.")
+        print_warn("  WRN - AI OCR enabled but no --ai-provider given. OCR skipped.")
 
     tag_list = [t.strip() for t in tags.split(",") if t.strip()] if tags else ["reMarkable"]
 
