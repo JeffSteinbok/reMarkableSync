@@ -39,7 +39,7 @@ jobs:
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
 
       - name: Checkout main repo
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
 
       - name: Download release tarball and calculate SHA256
         id: sha256
