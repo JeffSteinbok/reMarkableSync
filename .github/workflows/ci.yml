@@ -7,7 +7,7 @@ on:
     paths-ignore:
       - 'src/__version__.py'
       - 'docs/**'
-      - '*.md'
+      - '**/*.md'
       - '.github/ISSUE_TEMPLATE/**'
   pull_request:
     branches:
@@ -33,11 +33,10 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          # Match the previous pull_request path exclusions.
           status=0
           git diff --quiet --no-renames "$BASE_SHA...$HEAD_SHA" -- \
             ':(exclude,glob)docs/**' \
-            ':(exclude,glob)*.md' \
+            ':(exclude,glob)**/*.md' \
             ':(exclude,glob).github/ISSUE_TEMPLATE/**' || status=$?
           case "$status" in
             0) echo 'full-ci=false' >> "$GITHUB_OUTPUT" ;;
@@ -50,33 +49,17 @@ jobs:
     if: ${{ !cancelled() && (github.event_name == 'push' || needs.changes.outputs.full-ci == 'true') }}
     uses: ./.github/workflows/common-lint.yml
 
-  test-windows-311:
+  test:
     needs: lint
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        python-version: ['3.11', '3.12', '3.13']
     uses: ./.github/workflows/common-test.yml
     with:
-      python-version: '3.11'
-      os: windows-latest
-
-  test-macos-311:
-    needs: test-windows-311
-    uses: ./.github/workflows/common-test.yml
-    with:
-      python-version: '3.11'
-      os: macos-latest
-
-  test-macos-313:
-    needs: test-windows-311
-    uses: ./.github/workflows/common-test.yml
-    with:
-      python-version: '3.13'
-      os: macos-latest
-
-  test-windows-313:
-    needs: test-windows-311
-    uses: ./.github/workflows/common-test.yml
-    with:
-      python-version: '3.13'
-      os: windows-latest
+      python-version: ${{ matrix.python-version }}
+      os: ${{ matrix.os }}
 
   ci-gate:
     name: ci-gate
@@ -84,10 +67,7 @@ jobs:
     needs:
       - changes
       - lint
-      - test-windows-311
-      - test-macos-311
-      - test-macos-313
-      - test-windows-313
+      - test
     runs-on: ubuntu-latest
     permissions: {}
     steps:
