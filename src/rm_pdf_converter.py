@@ -71,8 +71,8 @@ def run_conversion(
     all_items = find_notebooks(backup_dir)
 
     if not all_items:
-        logging.warning("No items found in backup directory")
-        return False, {}, []
+        logging.info("No items found in backup directory — skipping conversion")
+        return True, {}, []
 
     # Keep the entire inventory for output naming, including unselected notebooks.
     organization = organize_notebooks_by_structure(all_items, backup_dir)

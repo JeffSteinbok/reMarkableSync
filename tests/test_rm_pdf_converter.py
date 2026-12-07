@@ -1,7 +1,6 @@
 """Tests for rm_pdf_converter.run_conversion() — batch conversion orchestration.
 
-All I/O-heavy dependencies (find_notebooks, convert_notebook, TemplateRenderer)
-are mocked so these tests exercise only the orchestration/filtering logic.
+Most tests mock conversion and discovery to isolate orchestration and filtering.
 """
 
 import json
@@ -100,14 +99,13 @@ class TestRunConversionMissingDir:
         assert converted == {}
         assert merged == []
 
-    def test_backup_dir_exists_but_no_notebooks(self, tmp_path):
-        bd = _build_backup(tmp_path)
-        with (
-            patch(_PATCH_FIND, return_value=[]),
-            patch(_PATCH_ORG, return_value={"documents_to_convert": []}),
-        ):
-            success, converted, merged = run_conversion(bd, tmp_path / "output")
-        assert success is False
+    def test_empty_backup_returns_success(self, tmp_path):
+        backup_dir = _build_backup(tmp_path)
+        with patch(_PATCH_CONVERT) as convert:
+            result = run_conversion(backup_dir, tmp_path / "output")
+
+        assert result == (True, {}, [])
+        convert.assert_not_called()
 
 
 # ---------------------------------------------------------------------------
@@ -136,6 +134,26 @@ class TestRunConversionUpdatedUuids:
         success, converted, merged = self._run(tmp_path, nbs, updated_uuids=set())
         assert success is True
         assert converted == {}
+
+    def test_folder_only_update_returns_success(self, tmp_path):
+        folder = _make_notebook(
+            uuid="00000000-0000-0000-0000-000000000001",
+            name="Renamed Folder",
+            type="CollectionType",
+        )
+        notebook = _make_notebook(
+            uuid="00000000-0000-0000-0000-000000000002", parent=folder["uuid"]
+        )
+        backup_dir = _build_backup(tmp_path, [folder, notebook])
+        notebook_dir = backup_dir / "Notebooks" / notebook["uuid"]
+        notebook_dir.mkdir()
+        (notebook_dir / "page.rm").write_bytes(b"reMarkable .lines file, version=6          ")
+
+        with patch(_PATCH_CONVERT) as convert:
+            result = run_conversion(backup_dir, tmp_path / "output", updated_uuids={folder["uuid"]})
+
+        assert result == (True, {}, [])
+        convert.assert_not_called()
 
     def test_none_updated_uuids_converts_all(self, tmp_path):
         nbs = [_make_notebook(uuid="a", v6_files=["x"])]
