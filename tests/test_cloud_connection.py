@@ -4,6 +4,7 @@ import io
 import json
 import zipfile
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import pytest
 
@@ -99,6 +100,32 @@ def test_cloud_connection_exposes_tablet_compatible_paths(tmp_path):
     connection.get(page_path, str(destination))
     assert destination.read_bytes() == b"raw strokes"
     assert client.list_items_called is True
+
+
+def test_cloud_batch_releases_each_bundle_after_its_last_selected_file(tmp_path):
+    client = FakeClient()
+    connection = ReMarkableCloudConnection(client=client)
+    assert connection.connect()
+    remote_dir = "/home/root/.local/share/remarkable/xochitl"
+    first_path = f"{remote_dir}/{client.document.id}.content"
+    second_path = f"{remote_dir}/{client.document.id}/page-1.rm"
+    third_path = f"{remote_dir}/{client.folder.id}.content"
+    destination = str(tmp_path / "contents")
+
+    with (
+        patch.object(client, "get_document", wraps=client.get_document) as get_document,
+        connection.download_batch([first_path, second_path, third_path]),
+    ):
+        connection.get(first_path, destination)
+        archive = connection._bundle
+        assert archive is not None
+        connection.get(second_path, destination)
+        assert archive.fp is None
+        assert connection._bundle is None
+        get_document.assert_called_once_with(client.document.id)
+        connection.get(third_path, destination)
+        assert connection._bundle is None
+        assert get_document.call_count == 2
 
 
 def test_cloud_connection_supports_folder_metadata_scan():
