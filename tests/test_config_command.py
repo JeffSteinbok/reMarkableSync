@@ -463,5 +463,5 @@ def test_main_without_config_requires_running_config_first(capsys, tmp_path):
     assert raised.value.code == 1
     err = capsys.readouterr().err
     assert "No configuration found." in err
-    assert "Run: python reMarkableSync.py config" in err
+    assert "Run: reMarkableSync config" in err
     mock_cli.assert_not_called()

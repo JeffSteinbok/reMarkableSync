@@ -91,7 +91,7 @@ def run_pipeline(
 
     pdf_output_dir = Path(config.get("pdf_dir", "")) if config.get("pdf_dir") else None
     if not pdf_output_dir:
-        print("[ERROR] No PDF directory configured. Run 'remarkablesync config' first.")
+        print("[ERROR] No PDF directory configured. Run 'reMarkableSync config' first.")
         return 1
     folder_filter = config.get("folders", []) or None
     pending = PendingWatch(backup_dir) if watch else None
@@ -165,7 +165,7 @@ def run_pipeline(
         if not backup_ok:
             return 1
     else:
-        print("\n[1/3] Backup skipped (--skip-backup)")
+        print("\n[1/3] Backup skipped (enable with --with-backup)")
 
     def discover_notebooks():
         from ..hybrid_converter import find_notebooks, organize_notebooks_by_structure
@@ -262,7 +262,7 @@ def run_pipeline(
             print_error(f"  ERR - PDF conversion failed: {exc}")
             return 1
     elif skip_convert:
-        print("\n[2/3] PDF conversion skipped (--skip-convert)")
+        print("\n[2/3] PDF conversion skipped (enable with --with-pdf)")
 
     # ------------------------------------------------------------------
     # Stage 3: OCR + Markdown export
