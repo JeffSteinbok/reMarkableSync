@@ -10,6 +10,7 @@ import pytest
 
 from src.backup import InMemoryCredentialStore, ReMarkableBackup
 from src.backup.protocols import TabletConfig
+from src.hybrid_converter import find_notebooks
 from tests.mock_connection import MockConnection
 
 # Tablet config pointing to fixture paths
@@ -171,6 +172,52 @@ class TestReMarkableBackupResolveUUIDs:
 
         # Should return a set (possibly empty if no matches)
         assert result is None or isinstance(result, set)
+
+    @pytest.mark.parametrize("folder_update", [{"parent": "trash"}, {"deleted": True}])
+    def test_filtered_backup_refreshes_trash_metadata_for_cached_notebooks(
+        self, tmp_path, monkeypatch, folder_update
+    ):
+        tablet = tmp_path / "tablet"
+        xochitl = tablet / "xochitl"
+        xochitl.mkdir(parents=True)
+        folder = "00000000-0000-0000-0000-000000000001"
+        notebook = "00000000-0000-0000-0000-000000000002"
+        root = "00000000-0000-0000-0000-000000000003"
+        remote_metadata = {
+            folder: {"type": "CollectionType", "visibleName": "Work", **folder_update},
+            notebook: {"type": "DocumentType", "parent": folder},
+            root: {"type": "DocumentType", "parent": "", "deleted": False},
+        }
+        for uuid, meta in remote_metadata.items():
+            (xochitl / f"{uuid}.metadata").write_text(json.dumps(meta), encoding="utf-8")
+        (xochitl / notebook).mkdir()
+        (xochitl / notebook / "remote.rm").write_bytes(b"version=6")
+
+        connection = MockConnection(fixture_dir=tablet)
+        connection.connect()
+        stdout = "\n".join(
+            f"FILE:{uuid}\n{json.dumps(meta)}" for uuid, meta in remote_metadata.items()
+        )
+        monkeypatch.setattr(connection, "execute_command", lambda command: (stdout, "", 0))
+        backup = ReMarkableBackup(
+            backup_dir=tmp_path / "backup",
+            connection=connection,
+            config={"folders": ["Work", "(Root)"]},
+        )
+        (backup.files_dir / f"{folder}.metadata").write_text(
+            json.dumps({"type": "CollectionType", "visibleName": "Work"}), encoding="utf-8"
+        )
+        (backup.files_dir / f"{notebook}.metadata").write_text(
+            json.dumps(remote_metadata[notebook]), encoding="utf-8"
+        )
+        cached_pages = backup.files_dir / notebook
+        cached_pages.mkdir()
+        (cached_pages / "cached.rm").write_bytes(b"version=6")
+
+        assert backup._resolve_allowed_uuids() == {root}
+        assert backup._do_backup_files()[0]
+        assert list(cached_pages.iterdir()) == [cached_pages / "cached.rm"]
+        assert not find_notebooks(backup.backup_dir)
 
 
 class TestCredentialStoreIntegration:
