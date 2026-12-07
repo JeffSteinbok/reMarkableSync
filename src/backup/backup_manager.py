@@ -18,6 +18,7 @@ This module provides:
 import json
 import logging
 import os
+from contextlib import nullcontext
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
@@ -26,9 +27,12 @@ from scp import SCPException
 
 from ..utils import BackupManifest, write_manifest
 from ..utils.notebook_metadata import is_trashed
+from .cloud_connection import ReMarkableCloudConnection
 from .connection import ReMarkableConnection
 from .metadata import FileMetadata
 from .protocols import DEFAULT_TABLET_CONFIG, ConnectionProtocol, TabletConfig
+
+CHECKPOINT_INTERVAL = 100
 
 
 class ReMarkableBackup:  # pylint: disable=too-many-instance-attributes
@@ -88,8 +92,6 @@ class ReMarkableBackup:  # pylint: disable=too-many-instance-attributes
         if connection is not None:
             self.connection = connection
         elif use_cloud:
-            from .cloud_connection import ReMarkableCloudConnection
-
             self.connection = ReMarkableCloudConnection(
                 tablet_config=tablet_config,
                 missing_policy=self._get_config().get("cloud_missing_policy", "keep"),
@@ -104,6 +106,7 @@ class ReMarkableBackup:  # pylint: disable=too-many-instance-attributes
                 post_sync_command=post_sync_command,
             )
         self.metadata = FileMetadata(self.metadata_file)
+        self._pending_paths: set[str] = set()
 
         # Use injected tablet config or default
         self._tablet_config = tablet_config or DEFAULT_TABLET_CONFIG
@@ -225,9 +228,43 @@ class ReMarkableBackup:  # pylint: disable=too-many-instance-attributes
         on_updated: Optional[Callable[[Set[str], Dict[str, Optional[Set[str]]]], None]] = None,
         *,
         force: bool,
+        verify: bool = False,
     ) -> Tuple[bool, Set[str], Dict[str, Set[str]]]:  # pylint: disable=too-many-branches
         """Backup files from reMarkable tablet. Assumes connection is already open."""
         logging.info("Starting file backup...")
+
+        self._pending_paths.clear()
+        updated_notebooks: set[str] = set()
+        updated_pages: dict[str, set[str]] = {}
+        pending_pages: dict[str, set[str] | None] = {}
+
+        def track_update(remote_path: str) -> None:
+            self._pending_paths.add(remote_path)
+            relative_path = os.path.relpath(remote_path, self.remote_xochitl_dir)
+            first, *rest = Path(relative_path).parts
+            notebook_uuid = first if rest else first.split(".", 1)[0]
+            if len(notebook_uuid) != 36:
+                return
+            updated_notebooks.add(notebook_uuid)
+            suffix = Path(relative_path).suffix
+            if rest and suffix == ".rm":
+                page_id = Path(rest[-1]).stem
+                updated_pages.setdefault(notebook_uuid, set()).add(page_id)
+                pages = pending_pages.setdefault(notebook_uuid, set())
+                if pages is not None:
+                    pages.add(page_id)
+            elif suffix == ".pdf":
+                pending_pages[notebook_uuid] = None
+            else:
+                pending_pages.setdefault(notebook_uuid, set())
+
+        def checkpoint() -> None:
+            # Queue downstream work before the metadata marks these files as up to date.
+            if on_updated is not None and pending_pages:
+                on_updated(set(pending_pages), pending_pages.copy())
+                pending_pages.clear()
+            if self.metadata.dirty:
+                self.metadata.save()
 
         try:
             trash_metadata: Dict[str, dict] = {}
@@ -275,7 +312,12 @@ class ReMarkableBackup:  # pylint: disable=too-many-instance-attributes
                 relative_path = os.path.relpath(remote_file["path"], self.remote_xochitl_dir)
                 local_path = self.files_dir / relative_path
 
-                needs_sync = force or self.metadata.should_sync_file(remote_file, local_path)
+                if self.metadata.data.get(remote_file["path"], {}).get("pending"):
+                    track_update(remote_file["path"])
+
+                needs_sync = force or self.metadata.should_sync_file(
+                    remote_file, local_path, verify=verify
+                )
                 if not needs_sync and relative_path in trash_metadata:
                     # Matching size and mtime do not prove that cached ancestry is current.
                     needs_sync = self._trash_metadata_changed(
@@ -293,88 +335,42 @@ class ReMarkableBackup:  # pylint: disable=too-many-instance-attributes
             if not files_to_sync:
                 print("  All files are up to date")
                 logging.info("All files are up to date")
-                return True, set(), {}
+                return True, updated_notebooks, updated_pages
 
             file_description = "files" if force else "changed files"
             print(f"  Downloading {len(files_to_sync)} {file_description}...")
 
-            # Track which notebooks have been updated
-            updated_notebooks = set()
-            updated_pdf_notebooks = set()
-            # Track which specific pages changed per notebook
-            updated_pages: Dict[str, Set[str]] = {}
-
-            # Download files with Rich progress bar (pinned to bottom)
             from src.utils.console import create_progress, print_error
 
-            with create_progress("Downloading") as progress:
-                task = progress.add_task("Downloading", total=len(files_to_sync))
-
+            batch = (
+                self.connection.download_batch(remote["path"] for remote, _ in files_to_sync)
+                if isinstance(self.connection, ReMarkableCloudConnection)
+                else nullcontext()
+            )
+            with batch, create_progress("Downloading") as progress:
                 total_files = len(files_to_sync)
+                task = progress.add_task("Downloading", total=total_files)
+                downloaded = 0
                 for file_number, (remote_file, local_path) in enumerate(files_to_sync, start=1):
+                    remote_path = remote_file["path"]
                     try:
-                        # Create local directory if needed
                         local_path.parent.mkdir(parents=True, exist_ok=True)
-
-                        # Download file
-                        self.connection.get(remote_file["path"], str(local_path))
-
-                        # Update metadata
-                        self.metadata.update_file_metadata(remote_file, local_path)
-
-                        # Track notebook UUID if this file belongs to a notebook
-                        relative_path = os.path.relpath(
-                            remote_file["path"], self.remote_xochitl_dir
-                        )
-                        path_parts = relative_path.split(os.sep)
-
-                        notebook_uuid = None
-                        if len(path_parts) >= 1:
-                            first_part = path_parts[0].split(".")[0]
-                            if len(first_part) == 36 and first_part not in [
-                                "templates",
-                                "version",
-                            ]:
-                                notebook_uuid = first_part
-
-                        if len(path_parts) >= 2:
-                            if len(path_parts[0]) == 36 and path_parts[0] not in [
-                                "templates",
-                                "version",
-                            ]:
-                                notebook_uuid = path_parts[0]
-
-                        if notebook_uuid:
-                            updated_notebooks.add(notebook_uuid)
-
-                            if len(path_parts) >= 2 and path_parts[-1].endswith(".rm"):
-                                page_id = path_parts[-1].rsplit(".", 1)[0]
-                                if notebook_uuid not in updated_pages:
-                                    updated_pages[notebook_uuid] = set()
-                                updated_pages[notebook_uuid].add(page_id)
-                            elif on_updated is not None and local_path.suffix == ".pdf":
-                                updated_pdf_notebooks.add(notebook_uuid)
-
-                        progress.update(task, advance=1, description=local_path.name[:40])
+                        self.connection.get(remote_path, str(local_path))
+                        self.metadata.update_file_metadata(remote_file, local_path, pending=True)
+                        track_update(remote_path)
+                    except (OSError, SCPException) as e:
+                        print_error(f"  ERR - Failed to download {remote_path}: {e}")
+                    else:
+                        downloaded += 1
+                        if downloaded % CHECKPOINT_INTERVAL == 0:
+                            checkpoint()
                         logging.info(
                             "Backup: %s (file %d/%d)",
                             local_path.name,
                             file_number,
                             total_files,
                         )
-
-                    except (OSError, SCPException) as e:
-                        print_error(f"  ERR - Failed to download {remote_file['path']}: {e}")
-                        progress.update(task, advance=1)
-
-            # Queue downstream work before the backup metadata marks it as up to date.
-            if on_updated is not None:
-                pending_pages = {
-                    uuid: None if uuid in updated_pdf_notebooks else updated_pages.get(uuid, set())
-                    for uuid in updated_notebooks
-                }
-                on_updated(updated_notebooks, pending_pages)
-            self.metadata.save()
+                    progress.update(task, advance=1, description=local_path.name[:40])
 
             if updated_notebooks:
                 logging.debug("Updated notebook UUIDs: %s", sorted(updated_notebooks))
@@ -387,6 +383,8 @@ class ReMarkableBackup:  # pylint: disable=too-many-instance-attributes
         except (paramiko.SSHException, OSError) as e:
             logging.error("Backup failed: %s", e)
             return False, set(), {}
+        finally:
+            checkpoint()
 
     @staticmethod
     def _trash_metadata_changed(local_path: Path, remote_metadata: dict) -> bool:
@@ -401,7 +399,7 @@ class ReMarkableBackup:  # pylint: disable=too-many-instance-attributes
             or (local_metadata.get("deleted") is True) != (remote_metadata.get("deleted") is True)
         )
 
-    def _do_backup_templates(self, *, force: bool) -> bool:
+    def _do_backup_templates(self, *, force: bool, verify: bool = False) -> bool:
         """Backup template files from reMarkable tablet. Assumes connection is already open."""
         logging.info("Starting template backup...")
 
@@ -419,7 +417,7 @@ class ReMarkableBackup:  # pylint: disable=too-many-instance-attributes
                 relative_path = os.path.relpath(remote_file["path"], self.remote_templates_dir)
                 local_path = self.templates_dir / relative_path
 
-                if force or self.metadata.should_sync_file(remote_file, local_path):
+                if force or self.metadata.should_sync_file(remote_file, local_path, verify=verify):
                     files_to_sync.append((remote_file, local_path))
 
             if not files_to_sync:
@@ -433,6 +431,7 @@ class ReMarkableBackup:  # pylint: disable=too-many-instance-attributes
 
             with create_progress("Templates") as progress:
                 task = progress.add_task("Templates", total=len(files_to_sync))
+                downloaded = 0
                 for remote_file, local_path in files_to_sync:
                     try:
                         local_path.parent.mkdir(parents=True, exist_ok=True)
@@ -443,11 +442,12 @@ class ReMarkableBackup:  # pylint: disable=too-many-instance-attributes
 
                     except (OSError, SCPException) as e:
                         print_error(f"  ERR - Failed to download {remote_file['path']}: {e}")
+                    else:
+                        downloaded += 1
+                        if downloaded % CHECKPOINT_INTERVAL == 0:
+                            self.metadata.save()
 
                     progress.update(task, advance=1, description=local_path.name[:40])
-
-            # Save metadata
-            self.metadata.save()
 
             logging.info("Template backup completed successfully")
             return True
@@ -455,6 +455,9 @@ class ReMarkableBackup:  # pylint: disable=too-many-instance-attributes
         except (paramiko.SSHException, OSError) as e:
             logging.error("Template backup failed: %s", e)
             return False
+        finally:
+            if self.metadata.dirty:
+                self.metadata.save()
 
     def find_notebooks(self) -> List[Dict]:
         """Find and parse notebook metadata.
@@ -534,6 +537,7 @@ class ReMarkableBackup:  # pylint: disable=too-many-instance-attributes
         on_updated: Optional[Callable[[Set[str], Dict[str, Optional[Set[str]]]], None]] = None,
         *,
         force: bool = False,
+        verify: bool = False,
     ) -> Tuple[bool, Set[str], Dict[str, Set[str]]]:
         """Run complete backup process with optional PDF conversion.
 
@@ -543,6 +547,7 @@ class ReMarkableBackup:  # pylint: disable=too-many-instance-attributes
             backup_templates: If True, backup template files from the tablet (default: True)
             on_updated: Record downloaded notebook changes before saving sync metadata.
             force: Download all selected files, even if they are already up to date.
+            verify: Hash local files even when their size and mtime match.
 
         Returns:
             Tuple of (success, updated_notebook_uuids, updated_pages)
@@ -558,13 +563,13 @@ class ReMarkableBackup:  # pylint: disable=too-many-instance-attributes
         # Both stages require the resolved download policy so forwarding it cannot be skipped.
         try:
             success, updated_notebook_uuids, updated_pages = self._do_backup_files(
-                on_updated, force=force
+                on_updated, force=force, verify=verify
             )
             if not success:
                 return False, set(), {}
 
             if backup_templates:
-                templates_success = self._do_backup_templates(force=force)
+                templates_success = self._do_backup_templates(force=force, verify=verify)
                 if not templates_success:
                     logging.warning("Template backup failed, but continuing with main backup")
         finally:
@@ -576,7 +581,16 @@ class ReMarkableBackup:  # pylint: disable=too-many-instance-attributes
 
         if convert_to_pdf:
             ok = self.run_pdf_conversion(updated_notebook_uuids, force_convert_all, updated_pages)
-            return ok, updated_notebook_uuids, updated_pages
+            if not ok:
+                return False, updated_notebook_uuids, updated_pages
+
+        # Keep checkpointed changes discoverable after an interrupted run or PDF conversion.
+        for path in self._pending_paths:
+            entry = self.metadata.data.get(path, {})
+            if entry.pop("pending", False):
+                self.metadata.dirty = True
+        if self.metadata.dirty:
+            self.metadata.save()
 
         logging.info("Backup process completed successfully")
         return True, updated_notebook_uuids, updated_pages

@@ -300,7 +300,7 @@ class _WatchTray:
         self._on_interval_change = on_interval_change
         self._icon = None
         self._status = "Idle"
-        self._detail = ""  # last activity line shown in menu
+        self._detail = ""  # last activity line shown in the tooltip
         self._last_sync: Optional[str] = None
         self._last_sync_ok: Optional[bool] = None
         self._next_sync: Optional[str] = None
@@ -373,15 +373,13 @@ class _WatchTray:
         return self._paused
 
     def set_detail(self, text: str) -> None:
-        """Update the activity detail line shown in the tray menu."""
-        # Truncate long lines for the menu
+        """Update the tooltip and retain activity for the status window."""
         self._detail = (text[:60] + "…") if len(text) > 60 else text
         if self._icon:
             try:
                 self._icon.title = f"reMarkableSync - {self._detail}"
             except Exception:
                 pass
-            self._rebuild_icon_menu()
 
         # Store for status window
         with self._log_lock:
@@ -1157,7 +1155,7 @@ class _StatusWindow(threading.Thread):
 
 
 class _TrayLogHandler(logging.Handler):
-    """Log handler that feeds the last meaningful line to the tray menu."""
+    """Log handler that feeds activity to the tray tooltip and status window."""
 
     # Only surface these levels — skip DEBUG noise
     _MIN_LEVEL = logging.INFO

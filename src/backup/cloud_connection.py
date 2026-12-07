@@ -2,12 +2,14 @@
 
 import json
 import logging
+import shutil
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from datetime import datetime
 from io import BytesIO
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, Iterable, Iterator, List, Optional, Tuple
 
 import click
 
@@ -43,7 +45,9 @@ class ReMarkableCloudConnection:
         self.missing_policy = missing_policy
         self._files: Dict[str, Tuple[Any, Any]] = {}
         self._items: Dict[str, Any] = {}
-        self._bundles: Dict[str, Dict[str, bytes]] = {}
+        self._bundle: Optional[zipfile.ZipFile] = None
+        self._bundle_id: Optional[str] = None
+        self._last_path: Dict[str, str] = {}
 
     @property
     def scp_client(self):
@@ -124,13 +128,13 @@ class ReMarkableCloudConnection:
 
     def disconnect(self) -> None:
         """Close the cloud HTTP session."""
+        self._close_bundle()
         if self._client is not None:
             self._client.close()
             if self._owns_client:
                 self._client = None
         self._files.clear()
         self._items.clear()
-        self._bundles.clear()
 
     def execute_command(self, command: str) -> Tuple[str, str, int]:
         """Support the metadata batch-read used by folder filtering."""
@@ -188,15 +192,31 @@ class ReMarkableCloudConnection:
         except KeyError as exc:
             raise FileNotFoundError(f"Cloud file not found: {remote_path}") from exc
 
-        bundle = self._bundle_for(item.id)
         try:
-            data = bundle[file_ref.id]
-        except KeyError as exc:
-            raise FileNotFoundError(f"Cloud content unavailable: {remote_path}") from exc
+            bundle = self._bundle_for(item.id)
+            try:
+                source = bundle.open(file_ref.id)
+            except KeyError as exc:
+                raise FileNotFoundError(f"Cloud content unavailable: {remote_path}") from exc
 
-        destination = Path(local_path)
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        destination.write_bytes(data)
+            with source:
+                destination = Path(local_path)
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                with destination.open("wb") as output:
+                    shutil.copyfileobj(source, output)
+        finally:
+            if self._last_path.get(item.id) == remote_path:
+                self._close_bundle()
+
+    @contextmanager
+    def download_batch(self, paths: Iterable[str]) -> Iterator[None]:
+        """Release each document as soon as its selected files have been processed."""
+        self._last_path = {self._files[path][0].id: path for path in paths}
+        try:
+            yield
+        finally:
+            self._last_path.clear()
+            self._close_bundle()
 
     def reconcile_missing_files(
         self,
@@ -260,16 +280,18 @@ class ReMarkableCloudConnection:
             for file_ref in manifest.entries:
                 self._files[f"{xochitl}/{file_ref.id}"] = (item, file_ref)
 
-    def _bundle_for(self, item_id: str) -> Dict[str, bytes]:
-        cached = self._bundles.get(item_id)
-        if cached is not None:
-            return cached
+    def _close_bundle(self) -> None:
+        if self._bundle is not None:
+            self._bundle.close()
+            self._bundle = None
+            self._bundle_id = None
 
-        raw_bundle = self._client.get_document(item_id)
-        with zipfile.ZipFile(BytesIO(raw_bundle)) as archive:
-            bundle = {name: archive.read(name) for name in archive.namelist()}
-        self._bundles[item_id] = bundle
-        return bundle
+    def _bundle_for(self, item_id: str) -> zipfile.ZipFile:
+        if self._bundle is None or item_id != self._bundle_id:
+            self._close_bundle()
+            self._bundle = zipfile.ZipFile(BytesIO(self._client.get_document(item_id)))
+            self._bundle_id = item_id
+        return self._bundle
 
     @staticmethod
     def _load_inventory(path: Path) -> set[str]:
