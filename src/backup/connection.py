@@ -346,29 +346,8 @@ class ReMarkableConnection:
         if self._filesystem:
             return self._filesystem.list_files(remote_path)
 
-        # Fallback: parse directly if we have a session with ssh_client
-        if self._session and self._session._ssh_client:
-            command = f"find {remote_path} -type f -exec stat -c '%Y %s %n' {{}} \\;"
-            stdout, stderr, exit_code = self._session.execute(command)
-
-            if exit_code != 0:
-                logging.error("Failed to list files: %s", stderr)
-                return []
-
-            files = []
-            for line in stdout.strip().split("\n"):
-                if not line:
-                    continue
-                parts = line.split(" ", 2)
-                if len(parts) == 3:
-                    files.append(
-                        {
-                            "path": parts[2],
-                            "mtime": int(parts[0]),
-                            "size": int(parts[1]),
-                        }
-                    )
-            return files
+        if self.ssh_client:
+            return TabletFilesystem(self._session).list_files(remote_path)
 
         return []
 

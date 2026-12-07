@@ -10,7 +10,7 @@ import yaml
 
 from src.ai.base_provider import AIRateLimitError
 from src.hybrid_converter import find_notebooks
-from src.pdf_md_converter import MarkdownExporter, _file_hash
+from src.pdf_md_converter import MarkdownExporter
 from src.utils import sanitize_name
 
 
@@ -514,23 +514,6 @@ class TestExtractTitle:
         """A line that is *only* a date should not become the title."""
         text = "8/27/24\nReal title here"
         assert self._et(text, 1) == "2024-08-27 - Real title here"
-
-
-class TestFileHash:
-    def test_consistent_hash(self, tmp_path):
-        f = tmp_path / "test.txt"
-        f.write_text("hello world", encoding="utf-8")
-        h1 = _file_hash(f)
-        h2 = _file_hash(f)
-        assert h1 == h2
-        assert len(h1) == 32  # MD5 hex digest
-
-    def test_different_content_different_hash(self, tmp_path):
-        f1 = tmp_path / "a.txt"
-        f2 = tmp_path / "b.txt"
-        f1.write_text("hello", encoding="utf-8")
-        f2.write_text("world", encoding="utf-8")
-        assert _file_hash(f1) != _file_hash(f2)
 
 
 # ---------------------------------------------------------------------------

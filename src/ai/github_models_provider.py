@@ -1,13 +1,4 @@
-"""GitHub Models / OpenAI-compatible AI provider.
-
-Works with:
-- GitHub Models (https://models.inference.ai.azure.com) using a GitHub
-  personal-access-token (PAT) as the API key.
-- Azure OpenAI deployments and any other OpenAI-compatible endpoint.
-
-Requires the ``openai`` Python package and a ``GITHUB_TOKEN`` (or
-``OPENAI_API_KEY``) environment variable (or the ``api_key`` argument).
-"""
+"""OpenAI-compatible AI provider that defaults to the GitHub Copilot endpoint."""
 
 import base64
 import logging
@@ -33,9 +24,6 @@ class GitHubModelsProvider(BaseAIProvider):
     """
 
     GITHUB_COPILOT_ENDPOINT = "https://api.githubcopilot.com"
-    # Legacy endpoints (kept for reference)
-    GITHUB_MODELS_ENDPOINT = "https://models.github.ai/inference"
-    LEGACY_AZURE_ENDPOINT = "https://models.inference.ai.azure.com"
     DEFAULT_MODEL = "gpt-4o"
 
     def __init__(self, api_key: str = "", model: str = "", endpoint: str = ""):
