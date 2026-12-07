@@ -14,9 +14,9 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from src.converters.v4_converter import V4Converter
-from src.converters.v5_converter import V5Converter
-from src.converters.v6_converter import V6Converter
+from remarkablesync.converters.v4_converter import V4Converter
+from remarkablesync.converters.v5_converter import V5Converter
+from remarkablesync.converters.v6_converter import V6Converter
 
 # ---------------------------------------------------------------------------
 # Fixture helpers (creates real .rm binary fixture files)
@@ -41,7 +41,7 @@ def test_pdf_converts_only_notebooks_changed_in_last_backup(tmp_path, monkeypatc
     from pypdf import PdfWriter
 
     import reMarkableSync as entry
-    from src.backup import ReMarkableBackup
+    from remarkablesync.backup import ReMarkableBackup
     from tests.mock_connection import MockConnection
 
     tablet = tmp_path / "tablet"
@@ -72,10 +72,12 @@ def test_pdf_converts_only_notebooks_changed_in_last_backup(tmp_path, monkeypatc
             writer.write(stream)
         return True
 
-    monkeypatch.setattr(f"src.commands.{backup_command}_command.ReMarkableBackup", create_backup)
-    monkeypatch.setattr("src.config.load_config", lambda: {"pdf_dir": str(output_dir)})
+    monkeypatch.setattr(
+        f"remarkablesync.commands.{backup_command}_command.ReMarkableBackup", create_backup
+    )
+    monkeypatch.setattr("remarkablesync.config.load_config", lambda: {"pdf_dir": str(output_dir)})
     monkeypatch.setattr(entry, "check_config_compatibility", lambda: True)
-    monkeypatch.setattr("src.hybrid_converter.convert_v6_file_with_rmc", render)
+    monkeypatch.setattr("remarkablesync.hybrid_converter.convert_v6_file_with_rmc", render)
     runner = CliRunner()
     backup_args = [backup_command, "--backup-dir", str(backup_dir), "--skip-templates"]
     pdf_args = ["pdf", "--backup-dir", str(backup_dir), "--output-dir", str(output_dir)]
@@ -285,7 +287,7 @@ class TestNotebookDiscoveryIntegration:
         return bd
 
     def test_v5_pages_classified_correctly(self, tmp_path):
-        from src.hybrid_converter import find_notebooks
+        from remarkablesync.hybrid_converter import find_notebooks
 
         bd = self._make_backup(
             tmp_path,
@@ -307,7 +309,7 @@ class TestNotebookDiscoveryIntegration:
         assert len(nb["v6_files"]) == 0
 
     def test_v6_pages_classified_correctly(self, tmp_path):
-        from src.hybrid_converter import find_notebooks
+        from remarkablesync.hybrid_converter import find_notebooks
 
         bd = self._make_backup(
             tmp_path,
@@ -326,7 +328,7 @@ class TestNotebookDiscoveryIntegration:
         assert len(nb["v5_files"]) == 0
 
     def test_mixed_version_pages_classified(self, tmp_path):
-        from src.hybrid_converter import find_notebooks
+        from remarkablesync.hybrid_converter import find_notebooks
 
         bd = self._make_backup(
             tmp_path,
@@ -348,7 +350,7 @@ class TestNotebookDiscoveryIntegration:
         assert len(nb["v6_files"]) == 1
 
     def test_v4_pages_classified_correctly(self, tmp_path):
-        from src.hybrid_converter import find_notebooks
+        from remarkablesync.hybrid_converter import find_notebooks
 
         bd = self._make_backup(
             tmp_path,
@@ -400,7 +402,7 @@ class TestFullPipelineIntegration:
 
     def test_v5_end_to_end_conversion(self, tmp_path):
         """v5 .rm → convert_notebook → output PDF written to disk."""
-        from src.hybrid_converter import convert_notebook
+        from remarkablesync.hybrid_converter import convert_notebook
 
         nb = self._build_notebook_fixture(tmp_path, 5)
         out_dir = tmp_path / "output"
@@ -423,10 +425,10 @@ class TestFullPipelineIntegration:
         with (
             patch.dict("sys.modules", {"rmrl": fake_rmrl}),
             patch(
-                "src.converters.base_converter.BaseConverter.svg_to_pdf",
+                "remarkablesync.converters.base_converter.BaseConverter.svg_to_pdf",
                 side_effect=_fake_svg_to_pdf,
             ),
-            patch("src.hybrid_converter.merge_pdfs", side_effect=_fake_merge),
+            patch("remarkablesync.hybrid_converter.merge_pdfs", side_effect=_fake_merge),
         ):
             results = convert_notebook(nb, out_dir, tmp_path, None)
 
@@ -434,7 +436,7 @@ class TestFullPipelineIntegration:
 
     def test_v6_end_to_end_conversion(self, tmp_path):
         """v6 .rm → convert_notebook → output PDF written to disk."""
-        from src.hybrid_converter import convert_notebook
+        from remarkablesync.hybrid_converter import convert_notebook
 
         nb = self._build_notebook_fixture(tmp_path, 6)
         out_dir = tmp_path / "output"
@@ -457,10 +459,10 @@ class TestFullPipelineIntegration:
         with (
             patch("rmc.exporters.svg.rm_to_svg", side_effect=_fake_rm_to_svg),
             patch(
-                "src.converters.base_converter.BaseConverter.svg_to_pdf",
+                "remarkablesync.converters.base_converter.BaseConverter.svg_to_pdf",
                 side_effect=_fake_svg_to_pdf,
             ),
-            patch("src.hybrid_converter.merge_pdfs", side_effect=_fake_merge),
+            patch("remarkablesync.hybrid_converter.merge_pdfs", side_effect=_fake_merge),
         ):
             results = convert_notebook(nb, out_dir, tmp_path, None)
 

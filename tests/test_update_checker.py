@@ -3,7 +3,7 @@
 import time
 from unittest.mock import patch
 
-from src.update_checker import (
+from remarkablesync.update_checker import (
     _CHECK_INTERVAL,
     _parse_version,
     _read_cache,
@@ -35,48 +35,48 @@ class TestParseVersion:
 class TestCache:
     def test_read_write_cache(self, tmp_path):
         cache_file = tmp_path / "update_check.json"
-        with patch("src.update_checker._cache_path", return_value=cache_file):
+        with patch("remarkablesync.update_checker._cache_path", return_value=cache_file):
             data = {"last_check": 12345, "latest_version": "2.1.0"}
             _write_cache(data)
             assert _read_cache() == data
 
     def test_read_missing_cache(self, tmp_path):
         cache_file = tmp_path / "nonexistent.json"
-        with patch("src.update_checker._cache_path", return_value=cache_file):
+        with patch("remarkablesync.update_checker._cache_path", return_value=cache_file):
             assert _read_cache() == {}
 
     def test_read_corrupt_cache(self, tmp_path):
         cache_file = tmp_path / "bad.json"
         cache_file.write_text("not json", encoding="utf-8")
-        with patch("src.update_checker._cache_path", return_value=cache_file):
+        with patch("remarkablesync.update_checker._cache_path", return_value=cache_file):
             assert _read_cache() == {}
 
 
 class TestCheckForUpdate:
-    @patch("src.update_checker._fetch_latest_version")
-    @patch("src.update_checker._read_cache")
-    @patch("src.update_checker._write_cache")
-    @patch("src.update_checker.__version__", "2.0.4")
+    @patch("remarkablesync.update_checker._fetch_latest_version")
+    @patch("remarkablesync.update_checker._read_cache")
+    @patch("remarkablesync.update_checker._write_cache")
+    @patch("remarkablesync.update_checker.__version__", "2.0.4")
     def test_update_available(self, mock_write, mock_read, mock_fetch):
         mock_read.return_value = {}
         mock_fetch.return_value = "2.1.0"
         result = check_for_update(force=True)
         assert result == "2.1.0"
 
-    @patch("src.update_checker._fetch_latest_version")
-    @patch("src.update_checker._read_cache")
-    @patch("src.update_checker._write_cache")
-    @patch("src.update_checker.__version__", "2.1.0")
+    @patch("remarkablesync.update_checker._fetch_latest_version")
+    @patch("remarkablesync.update_checker._read_cache")
+    @patch("remarkablesync.update_checker._write_cache")
+    @patch("remarkablesync.update_checker.__version__", "2.1.0")
     def test_already_latest(self, mock_write, mock_read, mock_fetch):
         mock_read.return_value = {}
         mock_fetch.return_value = "2.1.0"
         result = check_for_update(force=True)
         assert result is None
 
-    @patch("src.update_checker._fetch_latest_version")
-    @patch("src.update_checker._read_cache")
-    @patch("src.update_checker._write_cache")
-    @patch("src.update_checker.__version__", "2.0.4")
+    @patch("remarkablesync.update_checker._fetch_latest_version")
+    @patch("remarkablesync.update_checker._read_cache")
+    @patch("remarkablesync.update_checker._write_cache")
+    @patch("remarkablesync.update_checker.__version__", "2.0.4")
     def test_uses_cache_when_fresh(self, mock_write, mock_read, mock_fetch):
         mock_read.return_value = {
             "last_check": time.time(),  # just now
@@ -86,10 +86,10 @@ class TestCheckForUpdate:
         assert result == "2.1.0"
         mock_fetch.assert_not_called()
 
-    @patch("src.update_checker._fetch_latest_version")
-    @patch("src.update_checker._read_cache")
-    @patch("src.update_checker._write_cache")
-    @patch("src.update_checker.__version__", "2.0.4")
+    @patch("remarkablesync.update_checker._fetch_latest_version")
+    @patch("remarkablesync.update_checker._read_cache")
+    @patch("remarkablesync.update_checker._write_cache")
+    @patch("remarkablesync.update_checker.__version__", "2.0.4")
     def test_stale_cache_triggers_fetch(self, mock_write, mock_read, mock_fetch):
         mock_read.return_value = {
             "last_check": time.time() - _CHECK_INTERVAL - 1,
@@ -100,19 +100,19 @@ class TestCheckForUpdate:
         assert result == "2.1.0"
         mock_fetch.assert_called_once()
 
-    @patch("src.update_checker._fetch_latest_version")
-    @patch("src.update_checker._read_cache")
-    @patch("src.update_checker._write_cache")
+    @patch("remarkablesync.update_checker._fetch_latest_version")
+    @patch("remarkablesync.update_checker._read_cache")
+    @patch("remarkablesync.update_checker._write_cache")
     def test_fetch_failure_returns_none(self, mock_write, mock_read, mock_fetch):
         mock_read.return_value = {}
         mock_fetch.return_value = None
         result = check_for_update(force=True)
         assert result is None
 
-    @patch("src.update_checker._fetch_latest_version")
-    @patch("src.update_checker._read_cache")
-    @patch("src.update_checker._write_cache")
-    @patch("src.update_checker.__version__", "2.0.4")
+    @patch("remarkablesync.update_checker._fetch_latest_version")
+    @patch("remarkablesync.update_checker._read_cache")
+    @patch("remarkablesync.update_checker._write_cache")
+    @patch("remarkablesync.update_checker.__version__", "2.0.4")
     def test_force_ignores_cache(self, mock_write, mock_read, mock_fetch):
         mock_read.return_value = {
             "last_check": time.time(),  # fresh cache
@@ -125,7 +125,7 @@ class TestCheckForUpdate:
 
 
 class TestFormatUpdateMessage:
-    @patch("src.update_checker.__version__", "2.0.4")
+    @patch("remarkablesync.update_checker.__version__", "2.0.4")
     def test_message_contents(self):
         msg = format_update_message("2.1.0")
         assert "2.1.0" in msg

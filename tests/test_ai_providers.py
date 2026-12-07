@@ -9,7 +9,7 @@ from httpx import Request, Response
 from openai import RateLimitError
 from PIL import Image
 
-from src.ai import (
+from remarkablesync.ai import (
     AIProviderError,
     AIRateLimitError,
     ClaudeProvider,
@@ -17,8 +17,8 @@ from src.ai import (
     GitHubModelsProvider,
     get_provider,
 )
-from src.ai.base_provider import parse_retry_after
-from src.ai.google_provider import GoogleProvider
+from remarkablesync.ai.base_provider import parse_retry_after
+from remarkablesync.ai.google_provider import GoogleProvider
 
 
 @pytest.mark.parametrize("operation", ["transcription", "cleanup"])
@@ -150,7 +150,9 @@ class TestClaudeProvider:
         p = ClaudeProvider(api_key="sk-dummy")
         p._client = mock_client
 
-        with patch("src.config.load_custom_instructions", return_value="Always write BANANA"):
+        with patch(
+            "remarkablesync.config.load_custom_instructions", return_value="Always write BANANA"
+        ):
             p.transcribe_handwriting([img])
 
         _, kwargs = mock_client.messages.create.call_args
@@ -226,7 +228,9 @@ class TestGitHubModelsProvider:
         p = GitHubModelsProvider(api_key="ghp_dummy")
         p._client = mock_client
 
-        with patch("src.config.load_custom_instructions", return_value="Always write BANANA"):
+        with patch(
+            "remarkablesync.config.load_custom_instructions", return_value="Always write BANANA"
+        ):
             p.transcribe_handwriting([img])
 
         _, kwargs = mock_client.chat.completions.create.call_args
@@ -245,7 +249,7 @@ class TestGoogleProvider:
             import os
 
             os.environ.pop("GOOGLE_API_KEY", None)
-            from src.ai import GoogleProvider
+            from remarkablesync.ai import GoogleProvider
 
             p = GoogleProvider(api_key="")
         assert not p.is_available()
@@ -253,32 +257,32 @@ class TestGoogleProvider:
     def test_is_not_available_when_google_not_installed(self):
         with patch.dict("os.environ", {"GOOGLE_API_KEY": "test-key"}):
             with patch.dict("sys.modules", {"google.generativeai": None, "google": None}):
-                from src.ai import GoogleProvider
+                from remarkablesync.ai import GoogleProvider
 
                 p = GoogleProvider(api_key="test-key")
                 # _client will be None because import failed
                 assert p._client is None
 
     def test_transcribe_returns_empty_when_unavailable(self):
-        from src.ai import GoogleProvider
+        from remarkablesync.ai import GoogleProvider
 
         p = GoogleProvider(api_key="")
         assert p.transcribe_handwriting([Path("/fake/image.png")]) == ""
 
     def test_cleanup_returns_raw_when_unavailable(self):
-        from src.ai import GoogleProvider
+        from remarkablesync.ai import GoogleProvider
 
         p = GoogleProvider(api_key="")
         assert p.cleanup_text("some text") == "some text"
 
     def test_get_provider_returns_google(self):
-        from src.ai import GoogleProvider
+        from remarkablesync.ai import GoogleProvider
 
         p = get_provider("google", api_key="dummy")
         assert isinstance(p, GoogleProvider)
 
     def test_get_provider_gemini_alias(self):
-        from src.ai import GoogleProvider
+        from remarkablesync.ai import GoogleProvider
 
         p = get_provider("gemini", api_key="dummy")
         assert isinstance(p, GoogleProvider)

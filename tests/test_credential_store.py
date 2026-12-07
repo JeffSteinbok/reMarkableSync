@@ -6,7 +6,7 @@ Tests both KeyringCredentialStore and InMemoryCredentialStore.
 
 from unittest.mock import MagicMock, patch
 
-from src.backup.credential_store import (
+from remarkablesync.backup.credential_store import (
     InMemoryCredentialStore,
     KeyringCredentialStore,
     create_credential_store,

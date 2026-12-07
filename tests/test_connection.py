@@ -11,8 +11,8 @@ from unittest.mock import MagicMock, patch
 import paramiko
 import pytest
 
-from src.backup import InMemoryCredentialStore
-from src.backup.connection import (
+from remarkablesync.backup import InMemoryCredentialStore
+from remarkablesync.backup.connection import (
     USB_HOST,
     ReMarkableConnection,
     discover_tablet_host,
@@ -74,7 +74,7 @@ class TestReMarkableConnectionInit:
 
     def test_wifi_without_host_triggers_discovery(self):
         """Wi-Fi mode without host attempts auto-discovery."""
-        with patch("src.backup.connection.discover_tablet_host") as mock_discover:
+        with patch("remarkablesync.backup.connection.discover_tablet_host") as mock_discover:
             mock_discover.return_value = "192.168.1.100"
 
             conn = ReMarkableConnection(use_wifi=True, wifi_host="")
@@ -84,7 +84,7 @@ class TestReMarkableConnectionInit:
 
     def test_wifi_discovery_failure_falls_back_to_usb(self):
         """Wi-Fi mode falls back to USB when discovery fails."""
-        with patch("src.backup.connection.discover_tablet_host") as mock_discover:
+        with patch("remarkablesync.backup.connection.discover_tablet_host") as mock_discover:
             mock_discover.return_value = None
 
             conn = ReMarkableConnection(use_wifi=True, wifi_host="")
@@ -184,7 +184,7 @@ class TestReMarkableConnectionConnect:
 
     def test_connect_fails_if_pre_sync_fails(self):
         """connect returns False if pre_sync_command fails."""
-        with patch("src.utils.run_shell_command") as mock_cmd:
+        with patch("remarkablesync.utils.run_shell_command") as mock_cmd:
             mock_cmd.return_value = 1  # Non-zero exit
 
             conn = ReMarkableConnection(pre_sync_command="failing_cmd")
@@ -194,7 +194,7 @@ class TestReMarkableConnectionConnect:
 
     def test_connect_calls_pre_sync_command(self):
         """connect executes pre_sync_command when set."""
-        with patch("src.utils.run_shell_command") as mock_cmd:
+        with patch("remarkablesync.utils.run_shell_command") as mock_cmd:
             mock_cmd.return_value = 0
 
             with patch("socket.socket") as mock_socket_class:
@@ -238,7 +238,7 @@ class TestReMarkableConnectionDisconnect:
         conn.scp_client = MagicMock()
         conn.ssh_client = MagicMock()
 
-        with patch("src.utils.run_shell_command") as mock_cmd:
+        with patch("remarkablesync.utils.run_shell_command") as mock_cmd:
             mock_cmd.return_value = 0
             conn.disconnect()
 

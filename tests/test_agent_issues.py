@@ -8,7 +8,7 @@ Covers:
 
 from unittest.mock import MagicMock, patch
 
-from src.backup import InMemoryCredentialStore
+from remarkablesync.backup import InMemoryCredentialStore
 
 # ---------------------------------------------------------------------------
 # Issue #19 – Progress bar initial description
@@ -20,7 +20,7 @@ class TestProgressBarInitialDescription:
 
     def test_pdf_md_converter_initial_description_not_zero(self, tmp_path):
         """MarkdownExporter.export_all must NOT start with 'page 0 of X'."""
-        from src.pdf_md_converter import MarkdownExporter
+        from remarkablesync.pdf_md_converter import MarkdownExporter
 
         # Build minimal notebook dict
         notebooks = [
@@ -42,7 +42,7 @@ class TestProgressBarInitialDescription:
 
         # Capture all progress descriptions that are set
 
-        import src.utils.console as console_mod
+        import remarkablesync.utils.console as console_mod
 
         original_create = console_mod.create_progress
 
@@ -74,7 +74,7 @@ class TestProgressBarInitialDescription:
 
     def test_rm_pdf_converter_initial_description_not_zero(self, tmp_path):
         """run_conversion must NOT set progress description to 'page 0 of X'."""
-        from src.rm_pdf_converter import run_conversion
+        from remarkablesync.rm_pdf_converter import run_conversion
 
         backup_dir = tmp_path / "backup"
         backup_dir.mkdir()
@@ -83,7 +83,7 @@ class TestProgressBarInitialDescription:
 
         descriptions_seen = []
 
-        import src.utils.console as console_mod
+        import remarkablesync.utils.console as console_mod
 
         original_create = console_mod.create_progress
 
@@ -101,9 +101,9 @@ class TestProgressBarInitialDescription:
             return p
 
         with patch.object(console_mod, "create_progress", side_effect=capturing_create_progress):
-            with patch("src.rm_pdf_converter.find_notebooks", return_value=[]):
+            with patch("remarkablesync.rm_pdf_converter.find_notebooks", return_value=[]):
                 with patch(
-                    "src.rm_pdf_converter.organize_notebooks_by_structure",
+                    "remarkablesync.rm_pdf_converter.organize_notebooks_by_structure",
                     return_value={"documents_to_convert": []},
                 ):
                     run_conversion(backup_dir=backup_dir, output_dir=output_dir)
@@ -124,7 +124,7 @@ class TestConnectionFailureMessage:
         """When all SSH attempts fail, print_error is called once."""
         import paramiko
 
-        from src.backup.connection import ReMarkableConnection
+        from remarkablesync.backup.connection import ReMarkableConnection
 
         conn = ReMarkableConnection(
             host="10.11.99.1", password="test_password", credential_store=InMemoryCredentialStore()
@@ -132,8 +132,8 @@ class TestConnectionFailureMessage:
 
         with (
             patch("socket.socket") as mock_socket_class,
-            patch("src.backup.connection.paramiko.SSHClient") as mock_client_cls,
-            patch("src.backup.connection.print_error") as mock_print_error,
+            patch("remarkablesync.backup.connection.paramiko.SSHClient") as mock_client_cls,
+            patch("remarkablesync.backup.connection.print_error") as mock_print_error,
         ):
             mock_socket = MagicMock()
             mock_socket_class.return_value = mock_socket
@@ -157,7 +157,7 @@ class TestConnectionFailureMessage:
     def test_connect_failure_does_not_raise(self):
         """SSH failure must not bubble up as an exception."""
 
-        from src.backup.connection import ReMarkableConnection
+        from remarkablesync.backup.connection import ReMarkableConnection
 
         conn = ReMarkableConnection(
             host="10.11.99.1", password="test_password", credential_store=InMemoryCredentialStore()
@@ -165,8 +165,8 @@ class TestConnectionFailureMessage:
 
         with (
             patch("socket.socket") as mock_socket_class,
-            patch("src.backup.connection.paramiko.SSHClient") as mock_client_cls,
-            patch("src.backup.connection.print_error"),
+            patch("remarkablesync.backup.connection.paramiko.SSHClient") as mock_client_cls,
+            patch("remarkablesync.backup.connection.print_error"),
         ):
             mock_socket = MagicMock()
             mock_socket_class.return_value = mock_socket
@@ -184,7 +184,7 @@ class TestConnectionFailureMessage:
         """paramiko.transport logger should be silenced at CRITICAL level after setup_logging."""
         import logging
 
-        from src.utils.logging import setup_logging
+        from remarkablesync.utils.logging import setup_logging
 
         setup_logging("WRN")
         transport_logger = logging.getLogger("paramiko.transport")
@@ -201,21 +201,21 @@ class TestPrePostSyncCommands:
 
     def test_run_shell_command_success(self):
         """run_shell_command returns 0 for a trivially successful command."""
-        from src.utils import run_shell_command
+        from remarkablesync.utils import run_shell_command
 
         rc = run_shell_command("exit 0")
         assert rc == 0
 
     def test_run_shell_command_failure(self):
         """run_shell_command returns non-zero for a failing command."""
-        from src.utils import run_shell_command
+        from remarkablesync.utils import run_shell_command
 
         rc = run_shell_command("exit 42")
         assert rc == 42
 
     def test_default_config_has_pre_post_sync_keys(self):
         """DEFAULT_CONFIG must contain pre_sync_command and post_sync_command."""
-        from src.config import DEFAULT_CONFIG
+        from remarkablesync.config import DEFAULT_CONFIG
 
         assert "pre_sync_command" in DEFAULT_CONFIG
         assert "post_sync_command" in DEFAULT_CONFIG
@@ -226,7 +226,7 @@ class TestPrePostSyncCommands:
         """pre/post sync commands survive a save/load round-trip."""
         from unittest.mock import patch
 
-        from src.config import load_config, save_config
+        from remarkablesync.config import load_config, save_config
 
         fake_path = tmp_path / "config.json"
         test_config = {
@@ -246,25 +246,25 @@ class TestPrePostSyncCommands:
             "post_sync_command": "echo post",
         }
 
-        with patch("src.config.get_config_path", return_value=fake_path):
+        with patch("remarkablesync.config.get_config_path", return_value=fake_path):
             save_config(test_config)
             loaded = load_config()
 
         assert loaded["pre_sync_command"] == "echo pre"
         assert loaded["post_sync_command"] == "echo post"
 
-    @patch("src.config.load_config")
-    @patch("src.hybrid_converter.find_notebooks", return_value=[])
+    @patch("remarkablesync.config.load_config")
+    @patch("remarkablesync.hybrid_converter.find_notebooks", return_value=[])
     @patch(
-        "src.hybrid_converter.organize_notebooks_by_structure",
+        "remarkablesync.hybrid_converter.organize_notebooks_by_structure",
         return_value={"documents_to_convert": []},
     )
-    @patch("src.commands.pipeline.ReMarkableBackup")
+    @patch("remarkablesync.commands.pipeline.ReMarkableBackup")
     def test_pipeline_runs_pre_sync_command(
         self, mock_backup_cls, mock_org, mock_find, mock_config, tmp_path
     ):
         """run_pipeline passes pre_sync_command to ReMarkableConnection which runs it in connect()."""
-        from src.commands.pipeline import run_pipeline
+        from remarkablesync.commands.pipeline import run_pipeline
 
         mock_config.return_value = {
             "pdf_dir": str(tmp_path / "pdf"),
@@ -294,18 +294,18 @@ class TestPrePostSyncCommands:
         _, kwargs = mock_backup_cls.call_args
         assert kwargs.get("pre_sync_command") == "echo hello"
 
-    @patch("src.config.load_config")
-    @patch("src.hybrid_converter.find_notebooks", return_value=[])
+    @patch("remarkablesync.config.load_config")
+    @patch("remarkablesync.hybrid_converter.find_notebooks", return_value=[])
     @patch(
-        "src.hybrid_converter.organize_notebooks_by_structure",
+        "remarkablesync.hybrid_converter.organize_notebooks_by_structure",
         return_value={"documents_to_convert": []},
     )
-    @patch("src.commands.pipeline.ReMarkableBackup")
+    @patch("remarkablesync.commands.pipeline.ReMarkableBackup")
     def test_pipeline_aborts_when_pre_sync_fails(
         self, mock_backup_cls, mock_org, mock_find, mock_config, tmp_path
     ):
         """run_pipeline returns 1 when backup fails (e.g. pre_sync_command exits non-zero)."""
-        from src.commands.pipeline import run_pipeline
+        from remarkablesync.commands.pipeline import run_pipeline
 
         mock_config.return_value = {
             "pdf_dir": str(tmp_path / "pdf"),
@@ -333,18 +333,18 @@ class TestPrePostSyncCommands:
 
         assert result == 1
 
-    @patch("src.config.load_config")
-    @patch("src.hybrid_converter.find_notebooks", return_value=[])
+    @patch("remarkablesync.config.load_config")
+    @patch("remarkablesync.hybrid_converter.find_notebooks", return_value=[])
     @patch(
-        "src.hybrid_converter.organize_notebooks_by_structure",
+        "remarkablesync.hybrid_converter.organize_notebooks_by_structure",
         return_value={"documents_to_convert": []},
     )
-    @patch("src.commands.pipeline.ReMarkableBackup")
+    @patch("remarkablesync.commands.pipeline.ReMarkableBackup")
     def test_pipeline_runs_post_sync_command(
         self, mock_backup_cls, mock_org, mock_find, mock_config, tmp_path
     ):
         """run_pipeline passes post_sync_command to ReMarkableConnection which runs it in disconnect()."""
-        from src.commands.pipeline import run_pipeline
+        from remarkablesync.commands.pipeline import run_pipeline
 
         mock_config.return_value = {
             "pdf_dir": str(tmp_path / "pdf"),

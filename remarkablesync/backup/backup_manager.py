@@ -271,7 +271,7 @@ class ReMarkableBackup:  # pylint: disable=too-many-instance-attributes
             allowed_uuids = self._resolve_allowed_uuids(trash_metadata=trash_metadata)
 
             # Get list of remote files
-            from src.utils.console import console
+            from remarkablesync.utils.console import console
 
             with console.status("[bold blue]Scanning tablet files..."):
                 remote_files = self.connection.list_files(self.remote_xochitl_dir)
@@ -340,7 +340,7 @@ class ReMarkableBackup:  # pylint: disable=too-many-instance-attributes
             file_description = "files" if force else "changed files"
             print(f"  Downloading {len(files_to_sync)} {file_description}...")
 
-            from src.utils.console import create_progress, print_error
+            from remarkablesync.utils.console import create_progress, print_error
 
             batch = (
                 self.connection.download_batch(remote["path"] for remote, _ in files_to_sync)
@@ -427,7 +427,7 @@ class ReMarkableBackup:  # pylint: disable=too-many-instance-attributes
             logging.info("Syncing %d template files...", len(files_to_sync))
 
             # Download template files with progress bar
-            from src.utils.console import create_progress, print_error
+            from remarkablesync.utils.console import create_progress, print_error
 
             with create_progress("Templates") as progress:
                 task = progress.add_task("Templates", total=len(files_to_sync))

@@ -33,7 +33,7 @@ The project includes GitHub Actions workflows that automate the entire release p
 5. Click "Run workflow"
 
 **What happens automatically:**
-- Version in `src/__version__.py` is updated and committed
+- Version in `remarkablesync/__version__.py` is updated and committed
 - Git tag is created
 - GitHub Release is created
 - Executables are built for all platforms
@@ -43,7 +43,7 @@ The project includes GitHub Actions workflows that automate the entire release p
 
 If you prefer to manage versions manually:
 
-1. Update version in `src/__version__.py`
+1. Update version in `remarkablesync/__version__.py`
 2. Create a new tag (e.g., `v1.0.0`)
 3. Push the tag: `git push origin v1.0.0`
 4. Create a GitHub Release with that tag
@@ -294,13 +294,13 @@ pip install -r requirements.txt
 
 ### Import Errors
 - Check `RemarkableSync.spec` to ensure all modules are included in `hiddenimports`
-- Add any missing modules from the `src/` directory structure
+- Add any missing modules from the `remarkablesync/` directory structure
 - Common hidden imports needed:
-  - `src.backup`
-  - `src.converters`
-  - `src.commands`
-  - `src.utils`
-  - `src.template_renderer`
+  - `remarkablesync.backup`
+  - `remarkablesync.converters`
+  - `remarkablesync.commands`
+  - `remarkablesync.utils`
+  - `remarkablesync.template_renderer`
 
 ### Large Executable Size
 - The executable includes Python runtime and all dependencies
