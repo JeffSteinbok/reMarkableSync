@@ -338,11 +338,13 @@ class TestConfigureCloudAuth:
         assert "token expired" in capsys.readouterr().out
 
 
-def test_run_config_command_without_ocr_preserves_embed_images():
+def test_run_config_command_without_ocr_preserves_embed_images(capsys):
     from src.backup import InMemoryCredentialStore
     from src.commands.config_command import run_config_command
 
-    credentials = InMemoryCredentialStore()
+    credentials = MagicMock(wraps=InMemoryCredentialStore())
+    credentials.set_password("reMarkableSync", "reMarkable_ssh", "saved-password")
+    credentials.reset_mock()
     fake_inquirer = FakeInquirer(
         [
             "usb",  # connection mode
@@ -370,7 +372,7 @@ def test_run_config_command_without_ocr_preserves_embed_images():
                 return_value={
                     "connection_mode": "usb",
                     "wifi_host": "",
-                    "password": "saved-password",
+                    "password_in_keyring": True,
                     "backup_dir": "/tmp/old-backup",
                     "pdf_dir": "/tmp/old-pdf",
                     "folders": [],
@@ -396,7 +398,86 @@ def test_run_config_command_without_ocr_preserves_embed_images():
     saved = mock_save.call_args.args[0]
     assert not saved["embed_images"]
     assert saved["password_in_keyring"]
+    assert "password" not in saved
+    assert "SSH password: (saved)" in capsys.readouterr().out
+    credentials.set_password.assert_not_called()
     assert credentials.get_password("reMarkableSync", "reMarkable_ssh") == "saved-password"
+
+
+@pytest.mark.parametrize(
+    ("existing_password", "keyring_flag", "consent", "expected_password"),
+    [
+        (True, False, None, True),
+        (False, True, False, False),
+        (False, False, True, True),
+    ],
+    ids=["saved-without-flag", "stale-flag-decline", "new-password-consent"],
+)
+def test_wifi_setup_reuses_wizard_password(
+    existing_password, keyring_flag, consent, expected_password, capsys
+):
+    from src.backup import InMemoryCredentialStore
+    from src.commands.config_command import _run_wizard
+
+    password = "test-credential"
+    credentials = MagicMock(wraps=InMemoryCredentialStore())
+    if existing_password:
+        credentials.set_password("reMarkableSync", "reMarkable_ssh", password)
+        credentials.reset_mock()
+    password_responses = [False] if existing_password else [password, consent]
+    fake_inquirer = FakeInquirer(
+        [
+            "wifi",
+            *password_responses,
+            False,  # WiFi SSH is not enabled
+            True,  # Enable WiFi SSH via USB
+            "192.0.2.1",
+            "/tmp/backup",
+            "backup",
+            "",
+            "",
+            True,  # Discover folders over WiFi
+        ]
+    )
+    fake_inquirer.secret = MagicMock(wraps=fake_inquirer.secret)
+    fake_inquirer.confirm = MagicMock(wraps=fake_inquirer.confirm)
+
+    with (
+        patch("src.backup.credential_store.create_credential_store", return_value=credentials),
+        patch("src.commands.config_command._enable_wifi_ssh", return_value="192.0.2.1") as enable,
+        patch(
+            "src.commands.config_command._get_folder_choices_live", return_value=[]
+        ) as get_folders,
+        patch(
+            "src.commands.config_command.save_config", return_value=Path("/tmp/config.json")
+        ) as save,
+    ):
+        assert _run_wizard({"password_in_keyring": keyring_flag}, fake_inquirer) == 0
+
+    assert fake_inquirer.secret.call_count == (0 if existing_password else 1)
+    save_prompts = [
+        prompt
+        for prompt in fake_inquirer.confirm.call_args_list
+        if prompt.kwargs["message"] == "Save password to system keyring?"
+    ]
+    assert len(save_prompts) == (0 if existing_password else 1)
+    credentials.get_password.assert_called_once_with("reMarkableSync", "reMarkable_ssh")
+    enable.assert_called_once_with(password)
+    get_folders.assert_called_once_with(
+        "wifi", password, "192.0.2.1", pre_sync_command="", post_sync_command=""
+    )
+    if consent:
+        credentials.set_password.assert_called_once_with(
+            "reMarkableSync", "reMarkable_ssh", password
+        )
+    else:
+        credentials.set_password.assert_not_called()
+    saved = save.call_args.args[0]
+    assert saved["password_in_keyring"] is expected_password
+    assert "password" not in saved
+    output = capsys.readouterr().out
+    assert ("SSH password: (saved)" if existing_password else "SSH password: (not set)") in output
+    assert password not in output
 
 
 def test_run_config_command_saves_cloud_missing_policy(capsys):
