@@ -12,7 +12,9 @@ This is a facade that orchestrates:
 
 import logging
 import socket
+from concurrent.futures import Future
 from pathlib import Path
+from threading import Lock, Thread
 from typing import Dict, List, Optional, Tuple
 
 import click
@@ -30,6 +32,31 @@ USB_HOST = DEFAULT_TABLET_CONFIG.usb_host
 # mDNS/Bonjour hostname that many reMarkable tablets advertise on the LAN
 MDNS_HOSTNAME = DEFAULT_TABLET_CONFIG.mdns_hostname
 
+_discovery_lock = Lock()
+_pending_resolutions: dict[str, Future[str]] = {}
+
+
+def _resolve_for_discovery(hostname: str, timeout: float) -> str:
+    def resolve():
+        try:
+            result.set_result(socket.gethostbyname(hostname))
+        except Exception as exc:
+            result.set_exception(exc)
+        finally:
+            with _discovery_lock:
+                if _pending_resolutions.get(hostname) is result:
+                    del _pending_resolutions[hostname]
+
+    with _discovery_lock:
+        result = _pending_resolutions.get(hostname)
+        if result is None or result.done():
+            result = Future()
+            _pending_resolutions[hostname] = result
+            # A system DNS lookup cannot be cancelled. Reuse an outstanding lookup
+            # so repeated watch cycles do not accumulate threads.
+            Thread(target=resolve, daemon=True).start()
+    return result.result(timeout=timeout)
+
 
 def discover_tablet_host(timeout: float = 3.0) -> Optional[str]:
     """Attempt to discover a reMarkable tablet on the local network.
@@ -46,8 +73,7 @@ def discover_tablet_host(timeout: float = 3.0) -> Optional[str]:
     candidates = [MDNS_HOSTNAME, USB_HOST]
     for candidate in candidates:
         try:
-            socket.setdefaulttimeout(timeout)
-            addr = socket.gethostbyname(candidate)
+            addr = _resolve_for_discovery(candidate, timeout)
             logging.info("Tablet discovered at %s (%s)", addr, candidate)
             return addr
         except OSError:

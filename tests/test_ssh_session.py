@@ -5,7 +5,9 @@ Tests the decomposed connection components.
 """
 
 import socket
-from unittest.mock import MagicMock, patch
+import time
+from threading import Event
+from unittest.mock import MagicMock, call, patch
 
 import paramiko
 import pytest
@@ -46,6 +48,7 @@ class TestSSHSession:
 
         assert result is True
         assert session.is_connected is True
+        mock_ssh.get_transport.return_value.set_keepalive.assert_called_once_with(15)
 
     def test_connect_fails_on_tcp_error(self):
         """connect returns False when TCP connection fails."""
@@ -109,17 +112,115 @@ class TestSSHSession:
         mock_stdin = MagicMock()
         mock_stdout = MagicMock()
         mock_stderr = MagicMock()
-        mock_stdout.read.return_value = b"hello world"
-        mock_stderr.read.return_value = b""
-        mock_stdout.channel.recv_exit_status.return_value = 0
+        channel = mock_stdout.channel
+        channel.closed = False
+        channel.eof_received = True
+        channel.exit_status_ready.side_effect = [False, False, True]
+        channel.recv_ready.side_effect = [True, True, False]
+        channel.recv_stderr_ready.side_effect = [True, True, False]
+        channel.recv.side_effect = [b"hello ", b"world"]
+        channel.recv_stderr.side_effect = [b"a ", b"warning"]
+        channel.recv_exit_status.return_value = 2
         mock_ssh.exec_command.return_value = (mock_stdin, mock_stdout, mock_stderr)
         session._ssh_client = mock_ssh
 
-        stdout, stderr, code = session.execute("echo hello world")
+        assert session.execute("echo hello world") == ("hello world", "a warning", 2)
+        assert mock_ssh.exec_command.call_args.kwargs["timeout"] > 0
+        assert channel.method_calls[-2:] == [call.recv_exit_status(), call.close()]
+        assert channel.recv.call_count == channel.recv_stderr.call_count == 2
 
-        assert stdout == "hello world"
-        assert stderr == ""
-        assert code == 0
+    def test_execute_allows_steady_output_beyond_idle_timeout(self):
+        session = SSHSession()
+        client = MagicMock()
+        session._ssh_client = client
+        stdout = MagicMock()
+        client.exec_command.return_value = (MagicMock(), stdout, MagicMock())
+        channel = stdout.channel
+        channel.closed = False
+        channel.eof_received = True
+        channel.recv_stderr_ready.return_value = False
+        channel.recv_exit_status.return_value = 0
+        chunks = [b"a", b"b", b"c", b"d", b"e"]
+        channel.recv_ready.side_effect = lambda: bool(chunks)
+        channel.exit_status_ready.side_effect = lambda: not chunks
+
+        def slow_read(_size):
+            time.sleep(0.08)
+            return chunks.pop(0)
+
+        channel.recv.side_effect = slow_read
+        idle_timeout = 0.25
+
+        with patch("remarkablesync.backup.ssh_session._COMMAND_IDLE_TIMEOUT", idle_timeout):
+            started = time.monotonic()
+            assert session.execute("find /") == ("abcde", "", 0)
+            assert time.monotonic() - started > idle_timeout
+
+        client.close.assert_not_called()
+
+    @pytest.mark.parametrize("stalled_phase", ["exec", "exit_status"])
+    def test_execute_times_out_and_disconnects(self, stalled_phase):
+        session = SSHSession()
+        client = MagicMock()
+        session._ssh_client = client
+        release = Event()
+
+        stdin, stdout, stderr = MagicMock(), MagicMock(), MagicMock()
+        stdout.channel.closed = False
+        stdout.channel.eof_received = True
+        stdout.channel.recv_ready.return_value = False
+        stdout.channel.recv_stderr_ready.return_value = False
+        stdout.channel.exit_status_ready.side_effect = release.is_set
+
+        def exec_command(*args, **kwargs):
+            if stalled_phase == "exec":
+                assert release.wait(5)
+                raise paramiko.SSHException("Channel closed")
+            return stdin, stdout, stderr
+
+        client.exec_command.side_effect = exec_command
+        client.close.side_effect = release.set
+
+        with patch("remarkablesync.backup.ssh_session._COMMAND_IDLE_TIMEOUT", 0.05):
+            with pytest.raises(TimeoutError, match="SSH command timed out"):
+                session.execute("find /")
+
+        assert release.wait(5)
+        client.close.assert_called_once()
+        assert not session.is_connected
+
+    def test_execute_timeout_returns_while_transport_close_is_blocked(self):
+        session = SSHSession()
+        client = MagicMock()
+        session._ssh_client = client
+        session._scp_client = MagicMock()
+        closing, release, closed = Event(), Event(), Event()
+
+        def exec_command(*args, **kwargs):
+            closed.wait(5)
+            raise paramiko.SSHException("Channel closed")
+
+        def close():
+            closing.set()
+            release.wait(1)
+            closed.set()
+
+        client.exec_command.side_effect = exec_command
+        client.close.side_effect = close
+
+        try:
+            with patch("remarkablesync.backup.ssh_session._COMMAND_IDLE_TIMEOUT", 0.05):
+                with pytest.raises(TimeoutError, match="SSH command timed out"):
+                    session.execute("find /")
+
+            assert closing.wait(5)
+            assert not closed.is_set()
+            assert not session.is_connected
+            with pytest.raises(ConnectionError, match="Not connected"):
+                session.get_file("/remote/file", "/local/file")
+        finally:
+            release.set()
+            assert closed.wait(5)
 
     def test_execute_raises_when_not_connected(self):
         """execute raises ConnectionError when not connected."""
