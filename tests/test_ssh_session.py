@@ -5,6 +5,7 @@ Tests the decomposed connection components.
 """
 
 import socket
+import time
 from threading import Event
 from unittest.mock import MagicMock, call, patch
 
@@ -128,6 +129,35 @@ class TestSSHSession:
         assert channel.method_calls[-2:] == [call.recv_exit_status(), call.close()]
         assert channel.recv.call_count == channel.recv_stderr.call_count == 2
 
+    def test_execute_allows_steady_output_beyond_idle_timeout(self):
+        session = SSHSession()
+        client = MagicMock()
+        session._ssh_client = client
+        stdout = MagicMock()
+        client.exec_command.return_value = (MagicMock(), stdout, MagicMock())
+        channel = stdout.channel
+        channel.closed = False
+        channel.eof_received = True
+        channel.recv_stderr_ready.return_value = False
+        channel.recv_exit_status.return_value = 0
+        chunks = [b"a", b"b", b"c", b"d", b"e"]
+        channel.recv_ready.side_effect = lambda: bool(chunks)
+        channel.exit_status_ready.side_effect = lambda: not chunks
+
+        def slow_read(_size):
+            time.sleep(0.08)
+            return chunks.pop(0)
+
+        channel.recv.side_effect = slow_read
+        idle_timeout = 0.25
+
+        with patch("src.backup.ssh_session._COMMAND_IDLE_TIMEOUT", idle_timeout):
+            started = time.monotonic()
+            assert session.execute("find /") == ("abcde", "", 0)
+            assert time.monotonic() - started > idle_timeout
+
+        client.close.assert_not_called()
+
     @pytest.mark.parametrize("stalled_phase", ["exec", "exit_status"])
     def test_execute_times_out_and_disconnects(self, stalled_phase):
         session = SSHSession()
@@ -151,7 +181,7 @@ class TestSSHSession:
         client.exec_command.side_effect = exec_command
         client.close.side_effect = release.set
 
-        with patch("src.backup.ssh_session._COMMAND_TIMEOUT", 0.05):
+        with patch("src.backup.ssh_session._COMMAND_IDLE_TIMEOUT", 0.05):
             with pytest.raises(TimeoutError, match="SSH command timed out"):
                 session.execute("find /")
 
