@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Iterable
 
 _ILLEGAL_FS_CHARS = set('\\/:*?"<>|\x00')
+UPDATED_NOTEBOOKS_MANIFEST = "updated_notebooks.txt"
 
 
 def sanitize_name(name: str) -> str:

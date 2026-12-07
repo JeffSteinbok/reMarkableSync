@@ -34,6 +34,78 @@ def _minimal_rm(header: bytes) -> bytes:
     return header + struct.pack("<I", 0)
 
 
+@pytest.mark.usefixtures("runtime_dir")
+@pytest.mark.parametrize("backup_command", ["backup", "sync"])
+def test_pdf_converts_only_notebooks_changed_in_last_backup(tmp_path, monkeypatch, backup_command):
+    from click.testing import CliRunner
+    from PyPDF2 import PdfWriter
+
+    import reMarkableSync as entry
+    from src.backup import ReMarkableBackup
+    from tests.mock_connection import MockConnection
+
+    tablet = tmp_path / "tablet"
+    xochitl = tablet / "xochitl"
+    xochitl.mkdir(parents=True)
+    backup_dir = tmp_path / "backup"
+    output_dir = tmp_path / "pdf"
+    changed = "00000000-0000-0000-0000-000000000001"
+    unchanged = "00000000-0000-0000-0000-000000000002"
+    for uuid, name in [(changed, "Changed"), (unchanged, "Unchanged")]:
+        (xochitl / f"{uuid}.metadata").write_text(
+            json.dumps({"type": "DocumentType", "visibleName": name}), encoding="utf-8"
+        )
+        (xochitl / f"{uuid}.content").write_text(json.dumps({"pages": ["page"]}), encoding="utf-8")
+        (xochitl / uuid).mkdir()
+        (xochitl / uuid / "page.rm").write_bytes(RM_HEADER_V6)
+
+    def create_backup(*args, **kwargs):
+        return ReMarkableBackup(*args, connection=MockConnection(fixture_dir=tablet), **kwargs)
+
+    rendered = []
+
+    def render(source, target):
+        rendered.append(source.parent.name)
+        writer = PdfWriter()
+        writer.add_blank_page(width=72, height=72)
+        with target.open("wb") as stream:
+            writer.write(stream)
+        return True
+
+    monkeypatch.setattr(f"src.commands.{backup_command}_command.ReMarkableBackup", create_backup)
+    monkeypatch.setattr("src.config.load_config", lambda: {"pdf_dir": str(output_dir)})
+    monkeypatch.setattr(entry, "check_config_compatibility", lambda: True)
+    monkeypatch.setattr("src.hybrid_converter.convert_v6_file_with_rmc", render)
+    runner = CliRunner()
+    backup_args = [backup_command, "--backup-dir", str(backup_dir), "--skip-templates"]
+    pdf_args = ["pdf", "--backup-dir", str(backup_dir), "--output-dir", str(output_dir)]
+    manifest = backup_dir / "updated_notebooks.txt"
+
+    result = runner.invoke(entry.cli, backup_args)
+    assert result.exit_code == 0, result.output
+    assert manifest.read_text(encoding="utf-8").splitlines() == [changed, unchanged]
+    (xochitl / changed / "page.rm").write_bytes(RM_HEADER_V6 + b"changed")
+
+    result = runner.invoke(entry.cli, backup_args)
+    assert result.exit_code == 0, result.output
+    assert manifest.read_text(encoding="utf-8").splitlines() == [changed]
+    # Use a fresh PDF output directory so sync's cached PDFs cannot mask a full conversion.
+    pdf_args[-1] = str(tmp_path / "standalone-pdf")
+    rendered.clear()
+    result = runner.invoke(entry.cli, pdf_args)
+    assert result.exit_code == 0, result.output
+    assert rendered == [changed]
+
+    result = runner.invoke(entry.cli, backup_args)
+    assert result.exit_code == 0, result.output
+    assert manifest.read_text(encoding="utf-8") == ""
+    pdf_args[-1] = str(tmp_path / "no-changes-pdf")
+    rendered.clear()
+    result = runner.invoke(entry.cli, pdf_args)
+    assert result.exit_code == 0, result.output
+    assert rendered == []
+
+
 @pytest.fixture
 def v4_rm(tmp_path):
     p = tmp_path / "page_v4.rm"
