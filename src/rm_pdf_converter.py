@@ -59,8 +59,8 @@ def run_conversion(
         no work. ``converted`` maps changed notebook UUIDs to their
         per-page PDF paths, and ``merged_pdfs`` lists merged notebook PDF paths.
     """
-    if not backup_dir.exists():
-        logging.error(f"Backup directory not found: {backup_dir}")
+    if not backup_dir.is_dir():
+        logging.error("Backup path is not a directory: %s", backup_dir)
         return False, {}, []
 
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -70,6 +70,10 @@ def run_conversion(
 
     # Find notebooks
     all_items = find_notebooks(backup_dir)
+
+    # A failed directory scan cannot establish that there is no work.
+    if getattr(all_items, "scan_failed", False):
+        return False, {}, []
 
     if not all_items:
         logging.info("No items found in backup directory — skipping conversion")

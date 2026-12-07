@@ -72,6 +72,7 @@ class NotebookInventory(list[Dict]):
         super().__init__()
         self.document_uuids: set[str] = set()
         self.complete = False
+        self.scan_failed = False
 
     @property
     def live_uuids(self) -> set[str] | None:
@@ -109,13 +110,13 @@ def find_notebooks(backup_dir: Path) -> NotebookInventory:
     notebooks = NotebookInventory()
     files_dir = backup_dir / "Notebooks"
 
-    if not files_dir.exists():
-        logging.error(f"Backup files directory not found: {files_dir}")
-        return notebooks
-
     try:
         metadata_files = [path for path in files_dir.iterdir() if path.suffix == ".metadata"]
+    except FileNotFoundError:
+        logging.info("No notebook directory in backup: %s", files_dir)
+        return notebooks
     except OSError as exc:
+        notebooks.scan_failed = True
         logging.warning("Failed to read notebook inventory: %s", exc)
         return notebooks
 
