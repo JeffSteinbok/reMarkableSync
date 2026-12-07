@@ -81,6 +81,28 @@ def test_page_frontmatter_round_trips_and_reexport_replaces_note(tmp_path):
     assert [path.name for path in folder.glob("*.md")] == ["001 - Revised title.md"]
 
 
+@pytest.mark.parametrize("separator", ["\x85", "\u2028", "\u2029"], ids=["NEL", "LS", "PS"])
+def test_page_frontmatter_preserves_unicode_line_separators(tmp_path, separator):
+    pdf = tmp_path / "001.pdf"
+    _write_dummy_pdf(pdf)
+    name = f"Résumé{separator}notes"
+    tag = f"before{separator}---{separator}after"
+    notebook = _make_notebook(name, "note-id")
+    exporter = MarkdownExporter(tmp_path / "out", tmp_path, tags=[tag], embed_images=False)
+
+    folder = exporter.export_notebook(notebook, pdf, page_pdfs=[pdf])
+    (note,) = folder.glob("*.md")
+    lines = note.read_text(encoding="utf-8").split("\n")
+    assert lines[0] == "---"
+    closing = lines.index("---", 1)
+    frontmatter = "\n".join(lines[1:closing])
+    fields = yaml.safe_load(frontmatter)
+    assert fields["notebook"] == name
+    assert fields["tags"] == [tag]
+    assert separator not in frontmatter
+    assert "Résumé" in frontmatter
+
+
 def test_reexport_replaces_legacy_note_with_invalid_frontmatter(tmp_path):
     pdf = tmp_path / "page.pdf"
     _write_dummy_pdf(pdf)

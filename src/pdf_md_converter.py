@@ -36,6 +36,18 @@ from .utils.output_paths import NotebookOutputPaths, notebook_output_stem
 # ---------------------------------------------------------------------------
 
 
+class _FrontmatterDumper(yaml.SafeDumper):
+    def represent_str(self, value: str) -> yaml.ScalarNode:
+        # Escape Unicode line separators to keep them inside the scalar.
+        # In particular, YAML folds a literal NEL into a space.
+        if any(separator in value for separator in "\x85\u2028\u2029"):
+            return self.represent_scalar("tag:yaml.org,2002:str", value, style='"')
+        return super().represent_str(value)
+
+
+_FrontmatterDumper.add_representer(str, _FrontmatterDumper.represent_str)
+
+
 def _file_hash(path: Path) -> str:
     """Return the MD5 hex-digest of *path*."""
     h = hashlib.md5()
@@ -192,7 +204,9 @@ class MarkdownExporter:
         if ai_model:
             props["ai_model"] = str(ai_model)
         props["tags"] = self.tags
-        frontmatter = yaml.safe_dump(props, sort_keys=False, allow_unicode=True)
+        frontmatter = yaml.dump(
+            props, Dumper=_FrontmatterDumper, sort_keys=False, allow_unicode=True
+        )
         lines.append(f"---\n{frontmatter}---\n\n")
 
         if page_text.strip():
