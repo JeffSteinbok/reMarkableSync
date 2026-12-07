@@ -470,18 +470,19 @@ def md(
         sys.exit(1)
 
     from src.commands.pipeline import run_pipeline
-    from src.config import load_config, resolve_backup_dir
+    from src.config import load_config, resolve_backup_dir, resolve_saved_directory
 
     cfg = load_config()
 
-    saved_output_dir = cfg.get("output_dir")
-    if vault_dir is None and not saved_output_dir:
+    output_dir = (
+        vault_dir if vault_dir is not None else resolve_saved_directory(cfg.get("output_dir"))
+    )
+    if output_dir is None:
         click.echo(
             "[ERROR] No output directory specified. Use -V or run: reMarkableSync config",
             err=True,
         )
         sys.exit(1)
-    output_dir = vault_dir if vault_dir is not None else Path(saved_output_dir)
 
     if ai_provider is None:
         ai_provider = cfg.get("ai_provider", "github")
@@ -855,7 +856,13 @@ def watch(
     Use --foreground to keep it attached.
     """
     from src.commands.watch_command import INTERVAL_CHOICES, run_watch_command
-    from src.config import get_lock_dir, load_config, resolve_backup_dir, save_config
+    from src.config import (
+        get_lock_dir,
+        load_config,
+        resolve_backup_dir,
+        resolve_saved_directory,
+        save_config,
+    )
 
     cfg = load_config()
 
@@ -920,8 +927,7 @@ def watch(
     # fresh on every cycle (see run_once below) so config edits take effect
     # without restarting the watcher.
     backup_dir = resolve_backup_dir(None, cfg)
-    output_dir_str = cfg.get("output_dir", "")
-    output_dir = Path(output_dir_str) if output_dir_str else None
+    output_dir = resolve_saved_directory(cfg.get("output_dir"))
     mode = "md" if ("ocr" in cfg.get("sync_actions", ["backup", "pdf"]) and output_dir) else "sync"
 
     from src.keyring_store import KEY_CLAUDE_API_KEY, KEY_GITHUB_TOKEN, get_secret
@@ -930,8 +936,7 @@ def watch(
         # Reload config each cycle so edits apply without restarting watch.
         c = load_config()
         bdir = resolve_backup_dir(None, c)
-        out_str = c.get("output_dir", "")
-        odir = Path(out_str) if out_str else None
+        odir = resolve_saved_directory(c.get("output_dir"))
         sync_actions = c.get("sync_actions", ["backup", "pdf"])
 
         connection_options = resolve_connection_options(c, host, use_wifi, wifi_host, use_cloud)
@@ -999,7 +1004,7 @@ def watch(
             output_dir=output_dir,
             get_interval=get_interval,
             on_interval_change=_save_interval_secs,
-            pdf_dir=Path(cfg["pdf_dir"]) if cfg.get("pdf_dir") else None,
+            pdf_dir=resolve_saved_directory(cfg.get("pdf_dir")),
         )
     )
 

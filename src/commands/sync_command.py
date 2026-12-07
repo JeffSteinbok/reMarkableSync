@@ -45,7 +45,7 @@ def run_sync_command(
     """
     import time as _time
 
-    from ..config import get_log_dir, load_config
+    from ..config import get_log_dir, load_config, resolve_saved_directory
 
     log_dir = get_log_dir()
     setup_logging(log_level, log_dir=log_dir)
@@ -104,8 +104,8 @@ def run_sync_command(
             print(f"  Backup     : {backup_tool.files_dir}")
             if not skip_templates:
                 print(f"  Templates  : {backup_tool.templates_dir}")
-            _pdf_dir = config.get("pdf_dir", "")
-            if _pdf_dir and Path(_pdf_dir).exists():
+            _pdf_dir = resolve_saved_directory(config.get("pdf_dir"))
+            if _pdf_dir and _pdf_dir.exists():
                 print(f"  PDFs       : {_pdf_dir}")
             print(f"  Duration   : {mins}m {secs}s")
             print("=" * 70)
