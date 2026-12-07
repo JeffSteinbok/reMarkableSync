@@ -8,6 +8,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from src.commands import TABLET_UNREACHABLE
 from src.commands.watch_command import (
     FileLock,
     _build_macos_dock_icon,
@@ -15,6 +16,7 @@ from src.commands.watch_command import (
     _interruptible_sleep,
     _MacStatusWindow,
     _next_run_time,
+    _run_watch_loop,
     _StatusWindow,
     _TrayLogHandler,
     _WatchTray,
@@ -51,6 +53,79 @@ def test_watch_keeps_both_locks_and_log_outside_backup(monkeypatch, tmp_path, ru
     tray._open_file = MagicMock()
     tray._on_open_log(None, None)
     tray._open_file.assert_called_once_with(log_file)
+
+
+def test_periodic_watch_waits_at_normal_interval_and_sync_now_resets_backoff(
+    monkeypatch, tmp_path, caplog
+):
+    tray = _WatchTray("sync", False, 300, backup_dir=tmp_path)
+    results = iter([TABLET_UNREACHABLE, TABLET_UNREACHABLE, RuntimeError("broken"), 1, 1, 0])
+    waits = []
+
+    def run_once():
+        result = next(results)
+        if isinstance(result, Exception):
+            raise result
+        return result
+
+    def wait(seconds, tray):
+        waits.append((seconds, tray._status, tray._last_sync_ok))
+        if seconds == 420:
+            tray._on_sync_now(None, None)
+        if len(waits) == 7:
+            tray.quit_event.set()
+
+    monkeypatch.setattr("src.commands.watch_command._interruptible_sleep", wait)
+    assert _run_watch_loop(300, tmp_path, run_once, "sync", None, None, tray, MagicMock()) == 0
+    assert waits == [
+        (5, "Idle", None),
+        (300, "Waiting for tablet", None),
+        (300, "Waiting for tablet", None),
+        (360, "Backoff", False),
+        (420, "Backoff", False),
+        (360, "Backoff", False),
+        (300, "Idle", True),
+    ]
+    assert any(
+        record.exc_info and isinstance(record.exc_info[1], RuntimeError)
+        for record in caplog.records
+    )
+
+
+def test_manual_watch_sync_now_skips_backoff_after_failure(monkeypatch, tmp_path):
+    tray = _WatchTray("sync", False, 0, backup_dir=tmp_path)
+    wait = MagicMock()
+    monkeypatch.setattr("src.commands.watch_command._interruptible_sleep", wait)
+    statuses = []
+
+    def request_sync(seconds):
+        statuses.append(tray._status)
+        tray._on_sync_now(None, None)
+
+    def run_once():
+        if len(statuses) == 1:
+            return 1
+        tray.quit_event.set()
+        return 0
+
+    monkeypatch.setattr(tray.sync_now_event, "wait", request_sync)
+    assert _run_watch_loop(0, tmp_path, run_once, "sync", None, None, tray, MagicMock()) == 0
+    assert statuses == ["Idle", "Failure"]
+    wait.assert_called_once_with(5, tray)
+
+
+@pytest.mark.parametrize("status", ["Waiting for tablet", "Backoff"])
+def test_sync_now_enabled_while_waiting(monkeypatch, status):
+    pystray = MagicMock()
+    monkeypatch.setitem(sys.modules, "pystray", pystray)
+    monkeypatch.setattr("src.commands.watch_command._is_startup_enabled", lambda: False)
+    tray = _WatchTray("sync", False, 300)
+    tray.set_status(status)
+
+    tray._build_menu()
+
+    call = next(call for call in pystray.MenuItem.call_args_list if call.args[0] == "Sync Now")
+    assert call.kwargs["enabled"] is True
 
 
 @pytest.mark.parametrize("configured", [True, False])
@@ -526,3 +601,22 @@ def test_linux_watch_startup_creates_and_removes_desktop_entry(monkeypatch, tmp_
     assert 'Exec="/opt/Sync App/sync" watch' in desktop.read_text(encoding="utf-8").splitlines()
     assert watch_command._set_startup_enabled(False)
     assert not desktop.exists()
+
+
+@pytest.mark.parametrize(
+    ("watch", "unreachable", "expected"),
+    [(True, True, TABLET_UNREACHABLE), (True, False, 1), (False, True, 1)],
+)
+def test_sync_returns_waiting_result_only_for_unreachable_watch_cycles(
+    monkeypatch, tmp_path, watch, unreachable, expected
+):
+    from src.commands.sync_command import run_sync_command
+
+    backup = MagicMock()
+    backup.connection.tablet_unreachable = unreachable
+    backup.run_backup.return_value = (False, set(), {})
+    monkeypatch.setattr(
+        "src.commands.sync_command.ReMarkableBackup", lambda *args, **kwargs: backup
+    )
+
+    assert run_sync_command(tmp_path, log_level="NONE", watch=watch) == expected

@@ -226,6 +226,7 @@ class ReMarkableConnection:
             total_timeout = sum(t[0] for t in timeouts)
             print(f"  Connecting to {self.host} (up to {total_timeout}s)...")
 
+            all_unreachable = True
             for timeout, banner_timeout, auth_timeout in timeouts:
                 try:
                     if self._session.connect(
@@ -239,6 +240,10 @@ class ReMarkableConnection:
                     ):
                         self._filesystem = TabletFilesystem(self._session)
                         return True
+                    all_unreachable = (
+                        all_unreachable
+                        and getattr(self._session, "tablet_unreachable", False) is True
+                    )
 
                 except paramiko.AuthenticationException:
                     if used_saved_password:
@@ -259,8 +264,7 @@ class ReMarkableConnection:
                         attempt += 1
                         break
             else:
-                # All timeout attempts failed
-                self.tablet_unreachable = True
+                self.tablet_unreachable = all_unreachable and attempt == 0
                 print_error(
                     f"  ERR - Connection to {self.host} failed. "
                     "Check that the tablet is connected and try again."
