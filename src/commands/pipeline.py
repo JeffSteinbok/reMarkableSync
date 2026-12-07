@@ -157,11 +157,6 @@ def run_pipeline(
                 print_error("  ERR - Backup failed.")
             else:
                 print_success(f"  OK - Backed up ({len(updated_uuids)} notebooks updated)")
-                write_manifest(
-                    backup_dir.parent / "updated_notebooks.txt",
-                    sorted(updated_uuids),
-                    "updated_notebooks",
-                )
                 backup_ok = True
         except Exception as exc:  # noqa: BLE001
             logging.error("Backup error: %s", exc)
@@ -260,12 +255,8 @@ def run_pipeline(
             else:
                 print_success("  OK - PDF conversion done")
             all_page_pdfs = sorted(p for pages in converted_pages.values() for p in pages)
-            write_manifest(
-                backup_dir.parent / "updated_pdf_pages.txt", all_page_pdfs, "updated_pdf_pages"
-            )
-            write_manifest(
-                backup_dir.parent / "updated_pdfs.txt", sorted(merged_pdfs), "updated_pdfs"
-            )
+            write_manifest(backup_dir / "updated_pdf_pages.txt", all_page_pdfs, "updated_pdf_pages")
+            write_manifest(backup_dir / "updated_pdfs.txt", sorted(merged_pdfs), "updated_pdfs")
         except Exception as exc:  # noqa: BLE001
             logging.error("Conversion error: %s", exc)
             print_error(f"  ERR - PDF conversion failed: {exc}")
@@ -367,7 +358,7 @@ def run_pipeline(
             **export_callbacks,
         )
     if notebooks:
-        write_manifest(backup_dir.parent / "updated_md.txt", sorted(exported_dirs), "updated_md")
+        write_manifest(backup_dir / "updated_md.txt", sorted(exported_dirs), "updated_md")
         if exporter.failed_pages:
             logging.error("Markdown export failed for %d page(s)", exporter.failed_pages)
             print_error(f"  ERR - Markdown export failed for {exporter.failed_pages} page(s).")
