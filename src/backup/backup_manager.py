@@ -24,7 +24,7 @@ from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 import paramiko
 from scp import SCPException
 
-from ..utils import UPDATED_NOTEBOOKS_MANIFEST, write_manifest
+from ..utils import BackupManifest, write_manifest
 from ..utils.notebook_metadata import is_trashed
 from .connection import ReMarkableConnection
 from .metadata import FileMetadata
@@ -571,9 +571,7 @@ class ReMarkableBackup:  # pylint: disable=too-many-instance-attributes
             self.connection.disconnect()
 
         write_manifest(
-            self.backup_dir / UPDATED_NOTEBOOKS_MANIFEST,
-            sorted(updated_notebook_uuids),
-            "updated_notebooks",
+            self.backup_dir, BackupManifest.UPDATED_NOTEBOOKS, sorted(updated_notebook_uuids)
         )
 
         if convert_to_pdf:

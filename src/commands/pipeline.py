@@ -14,7 +14,7 @@ from typing import Dict, List, Optional
 from ..backup import ReMarkableBackup
 from ..backup.connection import USB_HOST
 from ..rm_pdf_converter import run_conversion
-from ..utils import write_manifest
+from ..utils import BackupManifest, write_manifest
 from ..utils.console import print_error, print_success, print_warn
 from ..utils.logging import setup_logging
 from .pending_watch import PendingWatch
@@ -255,8 +255,8 @@ def run_pipeline(
             else:
                 print_success("  OK - PDF conversion done")
             all_page_pdfs = sorted(p for pages in converted_pages.values() for p in pages)
-            write_manifest(backup_dir / "updated_pdf_pages.txt", all_page_pdfs, "updated_pdf_pages")
-            write_manifest(backup_dir / "updated_pdfs.txt", sorted(merged_pdfs), "updated_pdfs")
+            write_manifest(backup_dir, BackupManifest.UPDATED_PDF_PAGES, all_page_pdfs)
+            write_manifest(backup_dir, BackupManifest.UPDATED_PDFS, sorted(merged_pdfs))
         except Exception as exc:  # noqa: BLE001
             logging.error("Conversion error: %s", exc)
             print_error(f"  ERR - PDF conversion failed: {exc}")
@@ -358,7 +358,7 @@ def run_pipeline(
             **export_callbacks,
         )
     if notebooks:
-        write_manifest(backup_dir / "updated_md.txt", sorted(exported_dirs), "updated_md")
+        write_manifest(backup_dir, BackupManifest.UPDATED_MD, sorted(exported_dirs))
         if exporter.failed_pages:
             logging.error("Markdown export failed for %d page(s)", exporter.failed_pages)
             print_error(f"  ERR - Markdown export failed for {exporter.failed_pages} page(s).")
