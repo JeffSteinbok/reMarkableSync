@@ -19,6 +19,8 @@ def run_backup_command(
     use_wifi: bool = False,
     use_cloud: bool = False,
     wifi_host: str = "",
+    *,
+    verify: bool = False,
 ) -> int:
     """Execute the backup command.
 
@@ -32,6 +34,7 @@ def run_backup_command(
         use_wifi: Use Wi-Fi instead of USB
         use_cloud: Download from reMarkable Cloud
         wifi_host: Wi-Fi IP/hostname of the tablet
+        verify: Verify local backup file checksums.
 
     Returns:
         Exit code (0 for success, 1 for failure)
@@ -75,6 +78,7 @@ def run_backup_command(
             convert_to_pdf=False,
             backup_templates=not skip_templates,
             force=force,
+            verify=verify,
         )
 
         if success:

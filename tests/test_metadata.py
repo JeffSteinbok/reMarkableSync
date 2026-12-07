@@ -1,6 +1,8 @@
 """Tests for the backup metadata module (FileMetadata)."""
 
 import json
+import os
+from unittest.mock import patch
 
 from src.backup.metadata import FileMetadata
 
@@ -116,6 +118,45 @@ class TestShouldSyncFile:
         meta.data["/remote/file"] = {"mtime": 100, "size": 7, "hash": "wrong_hash"}
         remote = {"path": "/remote/file", "mtime": 100, "size": 7}
         assert meta.should_sync_file(remote, local) is True
+
+    def test_matching_stats_skip_hash_unless_verifying(self, tmp_path):
+        local = tmp_path / "file.txt"
+        local.write_bytes(b"original")
+        meta = FileMetadata(tmp_path / "m.json")
+        remote = {"path": "/remote/file", "mtime": 100, "size": 8}
+        meta.update_file_metadata(remote, local)
+        stat = local.stat()
+        local.write_bytes(b"modified")
+        os.utime(local, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+
+        with patch.object(meta, "get_file_hash", wraps=meta.get_file_hash) as hash_file:
+            assert not meta.should_sync_file(remote, local)
+            hash_file.assert_not_called()
+            assert meta.should_sync_file(remote, local, verify=True)
+            hash_file.assert_called_once_with(local)
+
+        os.utime(local, ns=(stat.st_atime_ns, stat.st_mtime_ns + 2_000_000_000))
+        assert meta.should_sync_file(remote, local)
+
+    def test_legacy_metadata_is_migrated_without_a_download(self, tmp_path):
+        local = tmp_path / "file.txt"
+        local.write_bytes(b"unchanged")
+        meta = FileMetadata(tmp_path / "m.json")
+        remote = {"path": "/remote/file", "mtime": 100, "size": 9}
+        meta.data[remote["path"]] = {
+            "mtime": 100,
+            "size": 9,
+            "hash": meta.get_file_hash(local),
+        }
+
+        assert not meta.should_sync_file(remote, local)
+        assert meta.dirty
+        meta.save()
+
+        reloaded = FileMetadata(meta.metadata_file)
+        with patch.object(reloaded, "get_file_hash") as hash_file:
+            assert not reloaded.should_sync_file(remote, local)
+            hash_file.assert_not_called()
 
 
 class TestUpdateFileMetadata:

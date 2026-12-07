@@ -6,11 +6,13 @@ Uses the fake_tablet fixture to test backup operations without a real tablet.
 
 import json
 from collections import Counter
+from pathlib import Path
 from unittest.mock import patch
 
 import pytest
 
 from src.backup import InMemoryCredentialStore, ReMarkableBackup
+from src.backup.metadata import FileMetadata
 from src.backup.protocols import TabletConfig
 from src.hybrid_converter import find_notebooks
 from tests.mock_connection import MockConnection
@@ -232,10 +234,10 @@ class TestReMarkableBackupResolveUUIDs:
         (cached_pages / "cached.rm").write_bytes(b"version=6")
 
         assert backup._resolve_allowed_uuids() == {root}
-        assert backup._do_backup_files(force=False)[0]
+        assert backup.run_backup(backup_templates=False)[0]
         assert list(cached_pages.iterdir()) == [cached_pages / "cached.rm"]
         assert not find_notebooks(backup.backup_dir)
-        assert backup._do_backup_files(force=False)[1] == set()
+        assert backup.run_backup(backup_templates=False)[1] == set()
 
 
 class TestCredentialStoreIntegration:
@@ -334,6 +336,52 @@ class TestReMarkableBackupDoBackup:
         assert success2 is True
         # Should have fewer or zero updates
         assert len(updated2) <= first_count
+
+    @pytest.mark.parametrize("templates", [False, True])
+    def test_interrupted_backup_resumes_at_completed_files(self, tmp_path, monkeypatch, templates):
+        monkeypatch.setattr("src.backup.backup_manager.CHECKPOINT_INTERVAL", 2)
+        connection = MockConnection()
+        backup = ReMarkableBackup(tmp_path, connection=connection, config={"folders": []})
+        uuid = "11111111-2222-3333-4444-555555555555"
+        remote_dir = backup.remote_templates_dir if templates else backup.remote_xochitl_dir
+        paths = [f"{remote_dir}/{uuid}/page-{index}.rm" for index in range(4)]
+        monkeypatch.setattr(
+            connection,
+            "list_files",
+            lambda directory: (
+                [{"path": path, "mtime": 1, "size": 4} for path in paths]
+                if directory == remote_dir
+                else []
+            ),
+        )
+
+        def write_file(path, destination):
+            Path(destination).write_bytes(b"data")
+
+        def interrupted_download(path, destination):
+            if path == paths[2]:
+                assert set(FileMetadata(backup.metadata_file).data) == set(paths[:2])
+            if path == paths[3]:
+                raise KeyboardInterrupt
+            write_file(path, destination)
+
+        with patch.object(connection, "get", side_effect=interrupted_download):
+            with pytest.raises(KeyboardInterrupt):
+                backup.run_backup(backup_templates=templates)
+
+        resumed = ReMarkableBackup(tmp_path, connection=connection, config={"folders": []})
+        assert set(resumed.metadata.data) == set(paths[:3])
+
+        with patch.object(connection, "get", side_effect=write_file) as download:
+            success, notebooks, pages = resumed.run_backup(backup_templates=templates)
+            download.assert_called_once()
+            assert download.call_args.args[0] == paths[3]
+
+        assert success
+        if not templates:
+            assert notebooks == {uuid}
+            assert pages == {uuid: {f"page-{index}" for index in range(4)}}
+            assert resumed.run_backup(backup_templates=False)[1] == set()
 
     def test_run_backup_connects_and_disconnects(self, tmp_path):
         """run_backup handles connection lifecycle."""

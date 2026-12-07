@@ -26,7 +26,7 @@ pytestmark = pytest.mark.usefixtures("runtime_dir")
         (["md", "--with-backup", "--force-backup", "--no-ai-ocr"], "src.commands.pipeline"),
     ],
 )
-def test_cli_passes_force_to_backup(args, backup_module, monkeypatch, tmp_path):
+def test_cli_passes_force_and_verify_to_backup(args, backup_module, monkeypatch, tmp_path):
     import reMarkableSync as entry
 
     monkeypatch.setattr(entry, "print_header", lambda: None)
@@ -37,10 +37,11 @@ def test_cli_passes_force_to_backup(args, backup_module, monkeypatch, tmp_path):
     )
     with patch(f"{backup_module}.ReMarkableBackup") as backup:
         backup.return_value.run_backup.return_value = (False, set(), {})
-        result = CliRunner().invoke(entry.cli, [*args, "-d", str(tmp_path / "backup")])
+        result = CliRunner().invoke(entry.cli, [*args, "--verify", "-d", str(tmp_path / "backup")])
 
     assert result.exit_code == 1, result.output
     assert backup.return_value.run_backup.call_args.kwargs["force"] is True
+    assert backup.return_value.run_backup.call_args.kwargs["verify"] is True
 
 
 @pytest.mark.parametrize(

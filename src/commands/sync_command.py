@@ -21,6 +21,8 @@ def run_sync_command(
     use_cloud: bool = False,
     wifi_host: str = "",
     watch: bool = False,
+    *,
+    verify: bool = False,
 ) -> int:
     """Execute the sync command (backup + convert).
 
@@ -39,6 +41,7 @@ def run_sync_command(
         use_cloud: Download from reMarkable Cloud
         wifi_host: Wi-Fi IP/hostname of the tablet
         watch: Skip the cycle if the tablet cannot be reached
+        verify: Verify local backup file checksums.
 
     Returns:
         Exit code (0 for success, 1 for failure)
@@ -91,6 +94,7 @@ def run_sync_command(
             convert_to_pdf=True,
             backup_templates=not skip_templates,
             force=force_backup,
+            verify=verify,
         )
 
         elapsed = _time.monotonic() - _start_time
