@@ -23,6 +23,12 @@ jobs:
         with:
           python-version: ${{ inputs.python-version }}
 
+      - name: Install system dependencies (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libcairo2-dev pkg-config
+
       - name: Install system dependencies (macOS)
         if: runner.os == 'macOS'
         run: |
@@ -37,6 +43,11 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
           pip install -r requirements-dev.txt
+
+      - name: Run mypy type check
+        if: inputs.os == 'ubuntu-latest' && inputs.python-version == '3.11'
+        continue-on-error: true
+        run: mypy src
 
       - name: Run pytest
         run: |

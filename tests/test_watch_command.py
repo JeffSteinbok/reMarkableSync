@@ -508,3 +508,21 @@ class TestInterruptibleSleep:
         elapsed = (datetime.now() - start).total_seconds()
 
         assert 0.9 < elapsed < 2.0  # Should sleep about 1 second
+
+
+def test_linux_watch_startup_creates_and_removes_desktop_entry(monkeypatch, tmp_path):
+    from src.commands import watch_command
+
+    monkeypatch.setattr(watch_command.sys, "platform", "linux")
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    monkeypatch.setattr(
+        watch_command, "_build_watch_launch_args", lambda: ["/opt/Sync App/sync", "watch"]
+    )
+    desktop = tmp_path / ".config/autostart/remarkablesync-watch.desktop"
+
+    assert not watch_command._is_startup_enabled()
+    assert watch_command._set_startup_enabled(True)
+    assert watch_command._is_startup_enabled()
+    assert 'Exec="/opt/Sync App/sync" watch' in desktop.read_text(encoding="utf-8").splitlines()
+    assert watch_command._set_startup_enabled(False)
+    assert not desktop.exists()
