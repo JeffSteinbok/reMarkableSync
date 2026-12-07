@@ -6,8 +6,10 @@ communication) are mocked.
 """
 
 import json
+import plistlib
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -585,6 +587,53 @@ class TestWatchLaunchArgs:
 
         assert "-m reMarkableSync watch --foreground" in cmd_line
         assert str(python) in cmd_line
+
+    @pytest.mark.parametrize("entrypoint", ["frozen", "script", "console", "homebrew", "unlinked"])
+    def test_macos_startup_launch_agent(self, entrypoint, monkeypatch, tmp_path):
+        from src.commands import watch_command
+
+        home = tmp_path / "Sync & Tools"
+        python = home / "python3"
+        launcher = home / "reMarkableSync"
+        if entrypoint == "script":
+            launcher = launcher.with_suffix(".py")
+        if entrypoint in {"homebrew", "unlinked"}:
+            launcher = home / "Cellar/remarkablesync/3.1.2/libexec/bin/reMarkableSync"
+        stable_launcher = home / "bin/reMarkableSync"
+        if entrypoint == "homebrew":
+            stable_launcher.parent.mkdir(parents=True)
+            stable_launcher.touch(mode=0o755)
+        if entrypoint == "frozen":
+            python = launcher
+
+        monkeypatch.setattr(Path, "home", lambda: home)
+        monkeypatch.setattr(
+            watch_command,
+            "sys",
+            SimpleNamespace(
+                platform="darwin",
+                argv=[str(launcher)],
+                executable=str(python),
+                frozen=entrypoint == "frozen",
+            ),
+        )
+
+        launchers = {
+            "frozen": [str(launcher)],
+            "script": [str(python), str(launcher.resolve())],
+            "console": [str(python), "-m", "reMarkableSync"],
+            "homebrew": [str(stable_launcher.resolve())],
+            "unlinked": [str(python), "-m", "reMarkableSync"],
+        }
+        assert watch_command._set_startup_enabled(True)
+        plist = home / "Library/LaunchAgents/com.remarkablesync.watch.plist"
+        assert plistlib.loads(plist.read_bytes()) == {
+            "Label": "com.remarkablesync.watch",
+            "ProgramArguments": [*launchers[entrypoint], "watch", "--foreground"],
+            "RunAtLoad": True,
+        }
+        assert watch_command._set_startup_enabled(False)
+        assert not plist.exists()
 
 
 # ---------------------------------------------------------------------------
