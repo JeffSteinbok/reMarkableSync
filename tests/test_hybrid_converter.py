@@ -16,12 +16,13 @@ from src.hybrid_converter import (
 )
 
 
-def _write_metadata(files_dir: Path, uuid: str, name: str, ntype: str, parent: str = ""):
+def _write_metadata(files_dir: Path, uuid: str, name: str, ntype: str, parent: str = "", **fields):
     """Helper to write a .metadata file."""
     meta = {
         "visibleName": name,
         "type": ntype,
         "parent": parent,
+        **fields,
     }
     (files_dir / f"{uuid}.metadata").write_text(json.dumps(meta), encoding="utf-8")
 
@@ -97,6 +98,21 @@ class TestFindNotebooks:
         results = find_notebooks(backup_dir)
         names = [n["name"] for n in results]
         assert "Empty Doc" not in names
+
+    def test_excludes_trash_and_deleted_items_but_keeps_destination_ownership(self, backup_dir):
+        files_dir = backup_dir / "Notebooks"
+        _write_metadata(files_dir, "trashed", "Trashed", "DocumentType", parent="trash")
+        _write_metadata(files_dir, "deleted", "Deleted", "DocumentType", deleted=True)
+        _write_metadata(files_dir, "old-folder", "Old Folder", "CollectionType", parent="trash")
+        _write_metadata(files_dir, "nested", "Nested", "CollectionType", parent="old-folder")
+        _write_metadata(files_dir, "child", "Child", "DocumentType", parent="nested")
+        for uuid in ("trashed", "deleted", "child"):
+            _write_rm_file(files_dir, uuid, "page1", 6)
+
+        results = find_notebooks(backup_dir)
+
+        assert {item["uuid"] for item in results} == {"folder-1", "nb-001", "nb-002", "nb-003"}
+        assert {"trashed", "deleted", "child"} <= results.live_uuids
 
     def test_returns_empty_for_missing_dir(self, tmp_path):
         results = find_notebooks(tmp_path / "nonexistent")

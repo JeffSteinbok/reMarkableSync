@@ -29,6 +29,7 @@ from typing import Callable, Dict, List, Optional
 from .converters import ConverterRegistry, get_default_registry
 from .template_renderer import TemplateRenderer
 from .utils import sanitize_name
+from .utils.notebook_metadata import is_trashed
 
 # Suppress warnings from third-party libraries to reduce output noise
 warnings.filterwarnings("ignore")
@@ -121,15 +122,28 @@ def find_notebooks(backup_dir: Path) -> NotebookInventory:
         return notebooks
 
     notebooks.complete = bool(metadata_files)
+    metadata_by_uuid: dict[str, dict] = {}
     for metadata_file in metadata_files:
         try:
             with open(metadata_file, "r", encoding="utf-8") as f:
                 metadata = json.load(f)
+            if not isinstance(metadata, dict):
+                raise ValueError("Notebook metadata must be a JSON object")
+            metadata_by_uuid[metadata_file.stem] = metadata
+        except (OSError, ValueError) as e:
+            notebooks.complete = False
+            logging.warning(f"Failed to parse {metadata_file}: {e}")
 
-            uuid = metadata_file.stem
+    for uuid, metadata in metadata_by_uuid.items():
+        metadata_file = files_dir / f"{uuid}.metadata"
+        try:
             notebook_type = metadata.get("type", "unknown")
             if notebook_type == "DocumentType":
+                # Retain destination ownership in case the notebook is restored.
                 notebooks.document_uuids.add(uuid)
+
+            if is_trashed(uuid, metadata_by_uuid):
+                continue
 
             if notebook_type in ["CollectionType", "DocumentType"]:
                 notebook_info: Dict = {
