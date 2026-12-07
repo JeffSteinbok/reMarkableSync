@@ -5,7 +5,7 @@ import json
 import pytest
 from reportlab.pdfgen.canvas import Canvas as RLCanvas
 
-from src.template_renderer import TemplateRenderer
+from remarkablesync.template_renderer import TemplateRenderer
 
 
 @pytest.fixture
@@ -231,8 +231,8 @@ class TestMergePdfWithTemplateLongPage:
         """When content is taller than template, output must preserve content height."""
         from pypdf import PdfReader
 
-        from src.hybrid_converter import merge_pdf_with_template
-        from src.template_renderer import TemplateRenderer
+        from remarkablesync.hybrid_converter import merge_pdf_with_template
+        from remarkablesync.template_renderer import TemplateRenderer
 
         std_w = TemplateRenderer.REMARKABLE_WIDTH
         std_h = TemplateRenderer.REMARKABLE_HEIGHT
@@ -261,7 +261,7 @@ class TestMergePdfWithTemplateLongPage:
         """Apply the template even when the content page has no stream."""
         from pypdf import PdfReader, PdfWriter
 
-        from src.hybrid_converter import merge_pdf_with_template
+        from remarkablesync.hybrid_converter import merge_pdf_with_template
 
         content_pdf = tmp_path / "content.pdf"
         template_pdf = tmp_path / "template.pdf"

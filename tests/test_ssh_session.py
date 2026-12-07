@@ -10,8 +10,8 @@ from unittest.mock import MagicMock, patch
 import paramiko
 import pytest
 
-from src.backup.ssh_session import SSHSession
-from src.backup.tablet_filesystem import TabletFilesystem
+from remarkablesync.backup.ssh_session import SSHSession
+from remarkablesync.backup.tablet_filesystem import TabletFilesystem
 
 
 class TestSSHSession:

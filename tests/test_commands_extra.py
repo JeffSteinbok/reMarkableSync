@@ -21,9 +21,9 @@ pytestmark = pytest.mark.usefixtures("runtime_dir")
 @pytest.mark.parametrize(
     ("args", "backup_module"),
     [
-        (["backup", "--force"], "src.commands.backup_command"),
-        (["sync", "--force-backup"], "src.commands.sync_command"),
-        (["md", "--with-backup", "--force-backup", "--no-ai-ocr"], "src.commands.pipeline"),
+        (["backup", "--force"], "remarkablesync.commands.backup_command"),
+        (["sync", "--force-backup"], "remarkablesync.commands.sync_command"),
+        (["md", "--with-backup", "--force-backup", "--no-ai-ocr"], "remarkablesync.commands.pipeline"),
     ],
 )
 def test_cli_passes_force_and_verify_to_backup(args, backup_module, monkeypatch, tmp_path):
@@ -32,7 +32,7 @@ def test_cli_passes_force_and_verify_to_backup(args, backup_module, monkeypatch,
     monkeypatch.setattr(entry, "print_header", lambda: None)
     monkeypatch.setattr(entry, "check_config_compatibility", lambda: True)
     monkeypatch.setattr(
-        "src.config.load_config",
+        "remarkablesync.config.load_config",
         lambda: {"pdf_dir": str(tmp_path / "pdf"), "output_dir": str(tmp_path)},
     )
     with patch(f"{backup_module}.ReMarkableBackup") as backup:
@@ -54,11 +54,11 @@ def test_md_ai_ocr_cli_toggle(args, enabled, monkeypatch, tmp_path):
     monkeypatch.setattr(entry, "print_header", lambda: None)
     monkeypatch.setattr(entry, "check_config_compatibility", lambda: True)
     monkeypatch.setattr(
-        "src.config.load_config", lambda: {"ai_provider": "github", "output_dir": str(tmp_path)}
+        "remarkablesync.config.load_config", lambda: {"ai_provider": "github", "output_dir": str(tmp_path)}
     )
     with (
-        patch("src.commands.pipeline.run_pipeline", return_value=0) as pipeline,
-        patch("src.keyring_store.get_secret", return_value="test-key") as get_secret,
+        patch("remarkablesync.commands.pipeline.run_pipeline", return_value=0) as pipeline,
+        patch("remarkablesync.keyring_store.get_secret", return_value="test-key") as get_secret,
     ):
         result = CliRunner().invoke(entry.cli, ["md", *args])
 
@@ -82,7 +82,7 @@ def test_backup_cli_config_defaults(
     command, mode, flags, wifi, cloud, wifi_host, monkeypatch, tmp_path
 ):
     import reMarkableSync as entry
-    from src.config import MIN_CONFIG_VERSION
+    from remarkablesync.config import MIN_CONFIG_VERSION
 
     monkeypatch.setattr(entry, "print_header", lambda: None)
     config_path = _write_config(
@@ -93,14 +93,14 @@ def test_backup_cli_config_defaults(
         pre_sync_command="echo pre",
         post_sync_command="echo post",
     )
-    monkeypatch.setattr("src.config.get_config_path", lambda: config_path)
+    monkeypatch.setattr("remarkablesync.config.get_config_path", lambda: config_path)
     args = [command, *flags]
     expected_dir = tmp_path / "backup"
     if flags:
         expected_dir = tmp_path / "explicit"
         args.extend(["-d", str(expected_dir)])
 
-    with patch(f"src.commands.{command}_command.ReMarkableBackup") as backup:
+    with patch(f"remarkablesync.commands.{command}_command.ReMarkableBackup") as backup:
         backup.return_value.run_backup.return_value = (True, set(), {})
         result = CliRunner().invoke(entry.cli, args)
 
@@ -122,7 +122,7 @@ def test_cli_distinguishes_missing_and_outdated_config(command, monkeypatch, tmp
 
     monkeypatch.setattr(entry, "print_header", lambda: None)
     config_path = tmp_path / "config.json"
-    monkeypatch.setattr("src.config.get_config_path", lambda: config_path)
+    monkeypatch.setattr("remarkablesync.config.get_config_path", lambda: config_path)
 
     result = CliRunner().invoke(entry.cli, [command])
     assert result.exit_code == 1
@@ -138,13 +138,13 @@ def test_cli_distinguishes_missing_and_outdated_config(command, monkeypatch, tmp
 
 def test_md_requires_output_directory_but_accepts_explicit_dot(monkeypatch, tmp_path):
     import reMarkableSync as entry
-    from src.config import MIN_CONFIG_VERSION
+    from remarkablesync.config import MIN_CONFIG_VERSION
 
     monkeypatch.setattr(entry, "print_header", lambda: None)
     config_path = _write_config(tmp_path, config_version=MIN_CONFIG_VERSION)
-    monkeypatch.setattr("src.config.get_config_path", lambda: config_path)
+    monkeypatch.setattr("remarkablesync.config.get_config_path", lambda: config_path)
 
-    with patch("src.commands.pipeline.run_pipeline", return_value=0) as pipeline:
+    with patch("remarkablesync.commands.pipeline.run_pipeline", return_value=0) as pipeline:
         result = CliRunner().invoke(entry.cli, ["md", "--no-ai-ocr"])
         assert result.exit_code == 1
         assert "No output directory specified" in result.output
@@ -162,11 +162,11 @@ def test_pdf_cli_prefers_saved_paths_over_local_default(monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(entry, "print_header", lambda: None)
     config_path = _write_config(tmp_path)
-    monkeypatch.setattr("src.config.get_config_path", lambda: config_path)
+    monkeypatch.setattr("remarkablesync.config.get_config_path", lambda: config_path)
     Path("remarkable_backup").mkdir()
 
     with patch(
-        "src.commands.convert_command.run_conversion", return_value=(True, {}, [])
+        "remarkablesync.commands.convert_command.run_conversion", return_value=(True, {}, [])
     ) as convert:
         result = CliRunner().invoke(entry.cli, ["pdf"])
         assert result.exit_code == 0, result.output
@@ -182,8 +182,8 @@ def test_pdf_cli_prefers_saved_paths_over_local_default(monkeypatch, tmp_path):
 @pytest.mark.parametrize(
     ("command", "override", "handler"),
     [
-        ("pdf", "-o", "src.commands.convert_command.run_conversion"),
-        ("md", "-V", "src.commands.pipeline.run_pipeline"),
+        ("pdf", "-o", "remarkablesync.commands.convert_command.run_conversion"),
+        ("md", "-V", "remarkablesync.commands.pipeline.run_pipeline"),
     ],
 )
 @pytest.mark.parametrize("explicit", [False, True])
@@ -191,7 +191,7 @@ def test_cli_resolves_saved_output_paths(
     command, override, handler, explicit, monkeypatch, tmp_path
 ):
     import reMarkableSync as entry
-    from src.config import MIN_CONFIG_VERSION
+    from remarkablesync.config import MIN_CONFIG_VERSION
 
     home = tmp_path / "home"
     home.mkdir()
@@ -204,7 +204,7 @@ def test_cli_resolves_saved_output_paths(
         pdf_dir="~/exports",
         output_dir="~/exports",
     )
-    monkeypatch.setattr("src.config.get_config_path", lambda: config_path)
+    monkeypatch.setattr("remarkablesync.config.get_config_path", lambda: config_path)
     args = [command]
     if command == "md":
         args.append("--no-ai-ocr")
@@ -256,7 +256,7 @@ class TestRunBackupCommand:
     """Tests for backup_command.run_backup_command()."""
 
     def _run(self, tmp_path, **kwargs):
-        from src.commands.backup_command import run_backup_command
+        from remarkablesync.commands.backup_command import run_backup_command
 
         defaults = {
             "backup_dir": tmp_path / "backup",
@@ -269,7 +269,7 @@ class TestRunBackupCommand:
         defaults["backup_dir"].mkdir(parents=True, exist_ok=True)
         return run_backup_command(**defaults)
 
-    @patch("src.commands.backup_command.ReMarkableBackup")
+    @patch("remarkablesync.commands.backup_command.ReMarkableBackup")
     def test_successful_backup_returns_zero(self, mock_backup_cls, tmp_path):
         mock_backup = MagicMock()
         mock_backup.run_backup.return_value = (True, set(), {})
@@ -280,7 +280,7 @@ class TestRunBackupCommand:
         result = self._run(tmp_path)
         assert result == 0
 
-    @patch("src.commands.backup_command.ReMarkableBackup")
+    @patch("remarkablesync.commands.backup_command.ReMarkableBackup")
     def test_failed_backup_returns_one(self, mock_backup_cls, tmp_path):
         mock_backup = MagicMock()
         mock_backup.run_backup.return_value = (False, set(), {})
@@ -289,7 +289,7 @@ class TestRunBackupCommand:
         result = self._run(tmp_path)
         assert result == 1
 
-    @patch("src.commands.backup_command.ReMarkableBackup")
+    @patch("remarkablesync.commands.backup_command.ReMarkableBackup")
     def test_keyboard_interrupt_returns_130(self, mock_backup_cls, tmp_path):
         mock_backup = MagicMock()
         mock_backup.run_backup.side_effect = KeyboardInterrupt
@@ -298,7 +298,7 @@ class TestRunBackupCommand:
         result = self._run(tmp_path)
         assert result == 130
 
-    @patch("src.commands.backup_command.ReMarkableBackup")
+    @patch("remarkablesync.commands.backup_command.ReMarkableBackup")
     def test_unexpected_exception_returns_one(self, mock_backup_cls, tmp_path):
         mock_backup = MagicMock()
         mock_backup.run_backup.side_effect = RuntimeError("Connection refused")
@@ -307,7 +307,7 @@ class TestRunBackupCommand:
         result = self._run(tmp_path)
         assert result == 1
 
-    @patch("src.commands.backup_command.ReMarkableBackup")
+    @patch("remarkablesync.commands.backup_command.ReMarkableBackup")
     def test_skip_templates_flag_passed(self, mock_backup_cls, tmp_path):
         mock_backup = MagicMock()
         mock_backup.run_backup.return_value = (True, set(), {})
@@ -320,7 +320,7 @@ class TestRunBackupCommand:
         call_kwargs = mock_backup.run_backup.call_args.kwargs
         assert call_kwargs.get("backup_templates") is False
 
-    @patch("src.commands.backup_command.ReMarkableBackup")
+    @patch("remarkablesync.commands.backup_command.ReMarkableBackup")
     def test_wifi_mode_reported(self, mock_backup_cls, tmp_path, capsys):
         mock_backup = MagicMock()
         mock_backup.run_backup.return_value = (True, set(), {})
@@ -342,7 +342,7 @@ class TestRunConvertCommand:
     """Tests for convert_command.run_convert_command()."""
 
     def _run(self, tmp_path, **kwargs):
-        from src.commands.convert_command import run_convert_command
+        from remarkablesync.commands.convert_command import run_convert_command
 
         backup_dir = tmp_path / "backup"
         backup_dir.mkdir(parents=True, exist_ok=True)
@@ -361,7 +361,7 @@ class TestRunConvertCommand:
         return run_convert_command(**defaults)
 
     def test_missing_backup_dir_returns_one(self, tmp_path):
-        from src.commands.convert_command import run_convert_command
+        from remarkablesync.commands.convert_command import run_convert_command
 
         result = run_convert_command(
             backup_dir=tmp_path / "no_such_dir",
@@ -373,38 +373,38 @@ class TestRunConvertCommand:
         )
         assert result == 1
 
-    @patch("src.commands.convert_command.run_conversion")
+    @patch("remarkablesync.commands.convert_command.run_conversion")
     def test_successful_conversion_returns_zero(self, mock_convert, tmp_path):
         mock_convert.return_value = (True, {}, [])
         result = self._run(tmp_path)
         assert result == 0
 
-    @patch("src.commands.convert_command.run_conversion")
+    @patch("remarkablesync.commands.convert_command.run_conversion")
     def test_failed_conversion_returns_one(self, mock_convert, tmp_path):
         mock_convert.return_value = (False, {}, [])
         result = self._run(tmp_path)
         assert result == 1
 
-    @patch("src.commands.convert_command.run_conversion")
+    @patch("remarkablesync.commands.convert_command.run_conversion")
     def test_keyboard_interrupt_returns_130(self, mock_convert, tmp_path):
         mock_convert.side_effect = KeyboardInterrupt
         result = self._run(tmp_path)
         assert result == 130
 
-    @patch("src.commands.convert_command.run_conversion")
+    @patch("remarkablesync.commands.convert_command.run_conversion")
     def test_exception_returns_one(self, mock_convert, tmp_path):
         mock_convert.side_effect = RuntimeError("Boom")
         result = self._run(tmp_path)
         assert result == 1
 
-    @patch("src.commands.convert_command.run_conversion")
+    @patch("remarkablesync.commands.convert_command.run_conversion")
     def test_sample_passed_to_run_conversion(self, mock_convert, tmp_path):
         mock_convert.return_value = (True, {}, [])
         self._run(tmp_path, sample=3)
         call_kwargs = mock_convert.call_args.kwargs
         assert call_kwargs.get("sample") == 3
 
-    @patch("src.commands.convert_command.run_conversion")
+    @patch("remarkablesync.commands.convert_command.run_conversion")
     def test_notebook_filter_passed(self, mock_convert, tmp_path):
         mock_convert.return_value = (True, {}, [])
         self._run(tmp_path, notebook="My Notes")
@@ -412,12 +412,12 @@ class TestRunConvertCommand:
         assert call_kwargs.get("notebook_filter") == "My Notes"
 
     def test_no_output_dir_and_no_config_returns_one(self, tmp_path):
-        from src.commands.convert_command import run_convert_command
+        from remarkablesync.commands.convert_command import run_convert_command
 
         backup_dir = tmp_path / "backup"
         backup_dir.mkdir(parents=True)
 
-        with patch("src.config.load_config", return_value={"pdf_dir": ""}):
+        with patch("remarkablesync.config.load_config", return_value={"pdf_dir": ""}):
             result = run_convert_command(
                 backup_dir=backup_dir,
                 output_dir=None,
@@ -428,11 +428,11 @@ class TestRunConvertCommand:
             )
         assert result == 1
 
-    @patch("src.commands.convert_command.run_conversion")
+    @patch("remarkablesync.commands.convert_command.run_conversion")
     def test_uses_configured_backup_dir_when_cli_option_omitted(
         self, mock_convert, tmp_path, monkeypatch
     ):
-        from src.commands.convert_command import run_convert_command
+        from remarkablesync.commands.convert_command import run_convert_command
 
         monkeypatch.chdir(tmp_path)
 
@@ -443,7 +443,7 @@ class TestRunConvertCommand:
         output_dir = tmp_path / "pdf"
         output_dir.mkdir(parents=True)
 
-        with patch("src.config.load_config", return_value={"backup_dir": str(configured_backup)}):
+        with patch("remarkablesync.config.load_config", return_value={"backup_dir": str(configured_backup)}):
             result = run_convert_command(
                 backup_dir=None,
                 output_dir=output_dir,
@@ -456,11 +456,11 @@ class TestRunConvertCommand:
         assert result == 0
         assert mock_convert.call_args.kwargs["backup_dir"] == configured_backup
 
-    @patch("src.commands.convert_command.run_conversion")
+    @patch("remarkablesync.commands.convert_command.run_conversion")
     def test_creates_configured_backup_dir_when_cli_option_omitted(
         self, mock_convert, tmp_path, monkeypatch
     ):
-        from src.commands.convert_command import run_convert_command
+        from remarkablesync.commands.convert_command import run_convert_command
 
         monkeypatch.chdir(tmp_path)
 
@@ -469,7 +469,7 @@ class TestRunConvertCommand:
         output_dir = tmp_path / "pdf"
         output_dir.mkdir(parents=True)
 
-        with patch("src.config.load_config", return_value={"backup_dir": str(configured_backup)}):
+        with patch("remarkablesync.config.load_config", return_value={"backup_dir": str(configured_backup)}):
             result = run_convert_command(
                 backup_dir=None,
                 output_dir=output_dir,
@@ -484,11 +484,11 @@ class TestRunConvertCommand:
         assert configured_backup.is_dir()
         assert mock_convert.call_args.kwargs["backup_dir"] == configured_backup
 
-    @patch("src.commands.convert_command.run_conversion")
+    @patch("remarkablesync.commands.convert_command.run_conversion")
     def test_explicit_default_backup_dir_does_not_fall_back_to_config(
         self, mock_convert, tmp_path, monkeypatch
     ):
-        from src.commands.convert_command import run_convert_command
+        from remarkablesync.commands.convert_command import run_convert_command
 
         mock_convert.return_value = (True, {}, [])
         configured_backup = tmp_path / "configured_backup"
@@ -497,7 +497,7 @@ class TestRunConvertCommand:
         output_dir.mkdir(parents=True)
         monkeypatch.chdir(tmp_path)
 
-        with patch("src.config.load_config", return_value={"backup_dir": str(configured_backup)}):
+        with patch("remarkablesync.config.load_config", return_value={"backup_dir": str(configured_backup)}):
             result = run_convert_command(
                 backup_dir=tmp_path / "remarkable_backup",
                 output_dir=output_dir,
@@ -510,9 +510,9 @@ class TestRunConvertCommand:
         assert result == 1
         mock_convert.assert_not_called()
 
-    @patch("src.commands.convert_command.run_conversion")
+    @patch("remarkablesync.commands.convert_command.run_conversion")
     def test_explicit_missing_backup_dir_does_not_fallback_to_config(self, mock_convert, tmp_path):
-        from src.commands.convert_command import run_convert_command
+        from remarkablesync.commands.convert_command import run_convert_command
 
         mock_convert.return_value = (True, {}, [])
         configured_backup = tmp_path / "configured_backup"
@@ -520,7 +520,7 @@ class TestRunConvertCommand:
         output_dir = tmp_path / "pdf"
         output_dir.mkdir(parents=True)
 
-        with patch("src.config.load_config", return_value={"backup_dir": str(configured_backup)}):
+        with patch("remarkablesync.config.load_config", return_value={"backup_dir": str(configured_backup)}):
             result = run_convert_command(
                 backup_dir=tmp_path / "missing_backup",
                 output_dir=output_dir,
@@ -533,7 +533,7 @@ class TestRunConvertCommand:
         assert result == 1
         assert not mock_convert.called
 
-    @patch("src.commands.convert_command.run_conversion")
+    @patch("remarkablesync.commands.convert_command.run_conversion")
     def test_updated_only_file_parsed_as_uuids(self, mock_convert, tmp_path):
         """updated_notebooks.txt UUIDs are passed as updated_uuids set."""
         mock_convert.return_value = (True, {}, [])
@@ -546,7 +546,7 @@ class TestRunConvertCommand:
         updated_file = backup_dir / "updated_notebooks.txt"
         updated_file.write_text("uuid-a\nuuid-b\n", encoding="utf-8")
 
-        from src.commands.convert_command import run_convert_command
+        from remarkablesync.commands.convert_command import run_convert_command
 
         run_convert_command(
             backup_dir=backup_dir,
@@ -571,7 +571,7 @@ class TestRunSyncCommand:
     """Tests for sync_command.run_sync_command()."""
 
     def _run(self, tmp_path, **kwargs):
-        from src.commands.sync_command import run_sync_command
+        from remarkablesync.commands.sync_command import run_sync_command
 
         backup_dir = tmp_path / "backup"
         backup_dir.mkdir(parents=True, exist_ok=True)
@@ -587,8 +587,8 @@ class TestRunSyncCommand:
         defaults.update(kwargs)
         return run_sync_command(**defaults)
 
-    @patch("src.commands.sync_command.ReMarkableBackup")
-    @patch("src.config.load_config")
+    @patch("remarkablesync.commands.sync_command.ReMarkableBackup")
+    @patch("remarkablesync.config.load_config")
     def test_successful_sync_returns_zero(self, mock_cfg, mock_backup_cls, tmp_path):
         mock_cfg.return_value = {
             "pdf_dir": str(tmp_path / "pdf"),
@@ -605,8 +605,8 @@ class TestRunSyncCommand:
         result = self._run(tmp_path)
         assert result == 0
 
-    @patch("src.commands.sync_command.ReMarkableBackup")
-    @patch("src.config.load_config")
+    @patch("remarkablesync.commands.sync_command.ReMarkableBackup")
+    @patch("remarkablesync.config.load_config")
     def test_backup_failure_returns_one(self, mock_cfg, mock_backup_cls, tmp_path):
         mock_cfg.return_value = {
             "pdf_dir": str(tmp_path / "pdf"),
@@ -620,8 +620,8 @@ class TestRunSyncCommand:
         result = self._run(tmp_path)
         assert result == 1
 
-    @patch("src.commands.sync_command.ReMarkableBackup")
-    @patch("src.config.load_config")
+    @patch("remarkablesync.commands.sync_command.ReMarkableBackup")
+    @patch("remarkablesync.config.load_config")
     def test_keyboard_interrupt_returns_130(self, mock_cfg, mock_backup_cls, tmp_path):
         mock_cfg.return_value = {"pdf_dir": "", "pre_sync_command": "", "post_sync_command": ""}
         mock_backup = MagicMock()
@@ -631,8 +631,8 @@ class TestRunSyncCommand:
         result = self._run(tmp_path)
         assert result == 130
 
-    @patch("src.commands.sync_command.ReMarkableBackup")
-    @patch("src.config.load_config")
+    @patch("remarkablesync.commands.sync_command.ReMarkableBackup")
+    @patch("remarkablesync.config.load_config")
     def test_exception_returns_one(self, mock_cfg, mock_backup_cls, tmp_path):
         mock_cfg.return_value = {"pdf_dir": "", "pre_sync_command": "", "post_sync_command": ""}
         mock_backup = MagicMock()
@@ -642,8 +642,8 @@ class TestRunSyncCommand:
         result = self._run(tmp_path)
         assert result == 1
 
-    @patch("src.commands.sync_command.ReMarkableBackup")
-    @patch("src.config.load_config")
+    @patch("remarkablesync.commands.sync_command.ReMarkableBackup")
+    @patch("remarkablesync.config.load_config")
     def test_force_convert_passed_to_backup(self, mock_cfg, mock_backup_cls, tmp_path):
         mock_cfg.return_value = {"pdf_dir": "", "pre_sync_command": "", "post_sync_command": ""}
         mock_backup = MagicMock()
@@ -666,12 +666,12 @@ class TestRunSyncCommand:
 class TestBackupManager:
     """Tests for backup_manager conversion integration behavior."""
 
-    @patch("src.config.load_config")
-    @patch("src.rm_pdf_converter.run_conversion")
+    @patch("remarkablesync.config.load_config")
+    @patch("remarkablesync.rm_pdf_converter.run_conversion")
     def test_run_pdf_conversion_accepts_three_value_return(
         self, mock_run_conversion, mock_cfg, tmp_path
     ):
-        from src.backup.backup_manager import ReMarkableBackup
+        from remarkablesync.backup.backup_manager import ReMarkableBackup
 
         mock_cfg.return_value = {"pdf_dir": str(tmp_path / "pdf"), "folders": []}
         mock_run_conversion.return_value = (True, {}, [])
@@ -694,7 +694,7 @@ class TestWatchLaunchArgs:
 
     def test_script_entrypoint_launches_script_directly(self, monkeypatch, tmp_path):
         """A real .py entrypoint can be launched directly."""
-        from src.commands import watch_command
+        from remarkablesync.commands import watch_command
 
         script = tmp_path / "reMarkableSync.py"
         script.write_text("print('ok')", encoding="utf-8")
@@ -709,7 +709,7 @@ class TestWatchLaunchArgs:
 
     def test_console_launcher_uses_module_mode(self, monkeypatch, tmp_path):
         """Installed console-script .exe launchers must be invoked via -m."""
-        from src.commands import watch_command
+        from remarkablesync.commands import watch_command
 
         launcher = tmp_path / "reMarkableSync.exe"
         launcher.write_text("", encoding="utf-8")
@@ -730,7 +730,7 @@ class TestWatchLaunchArgs:
 
     @pytest.mark.parametrize("platform", ["win32", "linux"])
     def test_startup_command_line_quotes_module_launch(self, platform, monkeypatch, tmp_path):
-        from src.commands import watch_command
+        from remarkablesync.commands import watch_command
 
         launcher = tmp_path / "Scripts" / "reMarkableSync.exe"
         python = tmp_path / "Python 313" / "python.exe"
@@ -754,7 +754,7 @@ class TestWatchLaunchArgs:
 
     @pytest.mark.parametrize("entrypoint", ["frozen", "script", "console", "homebrew", "unlinked"])
     def test_macos_startup_launch_agent(self, entrypoint, monkeypatch, tmp_path):
-        from src.commands import watch_command
+        from remarkablesync.commands import watch_command
 
         home = tmp_path / "Sync & Tools"
         python = home / "python3"
@@ -803,7 +803,7 @@ class TestWatchLaunchArgs:
     def test_macos_startup_rejects_unserializable_args(
         self, already_enabled, monkeypatch, tmp_path, caplog
     ):
-        from src.commands import watch_command
+        from remarkablesync.commands import watch_command
 
         monkeypatch.setattr(Path, "home", lambda: tmp_path)
         monkeypatch.setattr(
@@ -837,7 +837,7 @@ class TestFileLock:
     """Tests for the watch_command FileLock."""
 
     def test_acquire_and_release(self, tmp_path):
-        from src.commands.watch_command import FileLock
+        from remarkablesync.commands.watch_command import FileLock
 
         lock = FileLock(tmp_path / ".test.lock")
         assert lock.acquire() is True
@@ -845,14 +845,14 @@ class TestFileLock:
         assert not (tmp_path / ".test.lock").exists()
 
     def test_acquire_creates_parent_directory(self, tmp_path):
-        from src.commands.watch_command import FileLock
+        from remarkablesync.commands.watch_command import FileLock
 
         lock = FileLock(tmp_path / "new" / "backup" / ".test.lock")
         assert lock.acquire() is True
         lock.release()
 
     def test_double_acquire_fails(self, tmp_path):
-        from src.commands.watch_command import FileLock
+        from remarkablesync.commands.watch_command import FileLock
 
         lock1 = FileLock(tmp_path / ".test.lock")
         lock2 = FileLock(tmp_path / ".test.lock")
@@ -864,7 +864,7 @@ class TestFileLock:
             lock1.release()
 
     def test_release_without_acquire_is_safe(self, tmp_path):
-        from src.commands.watch_command import FileLock
+        from remarkablesync.commands.watch_command import FileLock
 
         lock = FileLock(tmp_path / ".test.lock")
         lock.release()  # Should not raise
@@ -888,7 +888,7 @@ class TestRunWatchCommand:
 
     def test_quit_immediately_returns_zero(self, tmp_path, capsys):
         """Simulate quitting right away via the quit_event."""
-        from src.commands.watch_command import run_watch_command
+        from remarkablesync.commands.watch_command import run_watch_command
 
         call_count = [0]
 
@@ -904,9 +904,9 @@ class TestRunWatchCommand:
         handler_mock = self._make_handler_mock()
 
         with (
-            patch("src.commands.watch_command._WatchTray", return_value=tray_mock),
-            patch("src.commands.watch_command._TrayLogHandler", return_value=handler_mock),
-            patch("src.commands.watch_command._interruptible_sleep"),
+            patch("remarkablesync.commands.watch_command._WatchTray", return_value=tray_mock),
+            patch("remarkablesync.commands.watch_command._TrayLogHandler", return_value=handler_mock),
+            patch("remarkablesync.commands.watch_command._interruptible_sleep"),
         ):
             result = run_watch_command(
                 interval=300,
@@ -920,7 +920,7 @@ class TestRunWatchCommand:
 
     def test_run_once_called_on_each_iteration(self, tmp_path):
         """run_once should be called once per loop iteration (quit after first)."""
-        from src.commands.watch_command import run_watch_command
+        from remarkablesync.commands.watch_command import run_watch_command
 
         call_count = [0]
 
@@ -941,10 +941,10 @@ class TestRunWatchCommand:
         handler_mock = self._make_handler_mock()
 
         with (
-            patch("src.commands.watch_command._WatchTray", return_value=tray_mock),
-            patch("src.commands.watch_command._TrayLogHandler", return_value=handler_mock),
-            patch("src.commands.watch_command._interruptible_sleep"),
-            patch("src.commands.watch_command.FileLock", return_value=lock_mock),
+            patch("remarkablesync.commands.watch_command._WatchTray", return_value=tray_mock),
+            patch("remarkablesync.commands.watch_command._TrayLogHandler", return_value=handler_mock),
+            patch("remarkablesync.commands.watch_command._interruptible_sleep"),
+            patch("remarkablesync.commands.watch_command.FileLock", return_value=lock_mock),
         ):
             run_watch_command(
                 interval=300,
@@ -958,7 +958,7 @@ class TestRunWatchCommand:
 
     def test_failed_run_once_increments_backoff(self, tmp_path):
         """A failing run_once should trigger exponential back-off on next cycle."""
-        from src.commands.watch_command import run_watch_command
+        from remarkablesync.commands.watch_command import run_watch_command
 
         def _run_once():
             return 1  # failure
@@ -976,10 +976,10 @@ class TestRunWatchCommand:
         handler_mock = self._make_handler_mock()
 
         with (
-            patch("src.commands.watch_command._WatchTray", return_value=tray_mock),
-            patch("src.commands.watch_command._TrayLogHandler", return_value=handler_mock),
-            patch("src.commands.watch_command._interruptible_sleep") as sleep,
-            patch("src.commands.watch_command.FileLock", return_value=lock_mock),
+            patch("remarkablesync.commands.watch_command._WatchTray", return_value=tray_mock),
+            patch("remarkablesync.commands.watch_command._TrayLogHandler", return_value=handler_mock),
+            patch("remarkablesync.commands.watch_command._interruptible_sleep") as sleep,
+            patch("remarkablesync.commands.watch_command.FileLock", return_value=lock_mock),
         ):
             run_watch_command(
                 interval=300,

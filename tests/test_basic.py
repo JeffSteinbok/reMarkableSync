@@ -8,7 +8,7 @@ def test_dummy():
 
 def test_version_import():
     """Test that version module can be imported."""
-    from src.__version__ import __repository__, __version__
+    from remarkablesync.__version__ import __repository__, __version__
 
     assert __version__ is not None
     assert __repository__ is not None

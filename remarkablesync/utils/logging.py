@@ -26,7 +26,7 @@ LOG_FILE_NAME = "remarkablesync.log"
 def _write_session_header(file_handler: RotatingFileHandler) -> None:
     """Write a session header to the log file for easy identification."""
     try:
-        from src.__version__ import __version__
+        from remarkablesync.__version__ import __version__
     except ImportError:
         __version__ = "unknown"
 

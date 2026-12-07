@@ -33,9 +33,9 @@ if sys.version_info < (3, 11):
 
 import click
 
-from src.__version__ import __version__
-from src.backup.connection import USB_HOST
-from src.utils.logging import LOG_FILE_NAME, LogLevel
+from remarkablesync.__version__ import __version__
+from remarkablesync.backup.connection import USB_HOST
+from remarkablesync.utils.logging import LOG_FILE_NAME, LogLevel
 
 # ---------------------------------------------------------------------------
 # Shared connection options (reused across commands)
@@ -107,7 +107,7 @@ def print_header():
     from rich.panel import Panel
     from rich.text import Text
 
-    from src.config import get_log_dir
+    from remarkablesync.config import get_log_dir
 
     log_file = get_log_dir() / LOG_FILE_NAME
     console = Console(highlight=False)
@@ -130,7 +130,7 @@ def print_header():
 
     # Non-blocking daily update check (errors are silently ignored)
     try:
-        from src.update_checker import check_for_update, format_update_message
+        from remarkablesync.update_checker import check_for_update, format_update_message
 
         latest = check_for_update()
         if latest:
@@ -145,7 +145,7 @@ def check_config_compatibility() -> bool:
     Returns True if OK, False if user needs to re-run config.
     Prints guidance if config is missing or outdated.
     """
-    from src.config import check_config_version
+    from remarkablesync.config import check_config_version
 
     is_valid, message = check_config_version()
     if not is_valid:
@@ -239,8 +239,8 @@ def backup(
     sync.  Template files are backed up by default unless --skip-templates is
     specified.
     """
-    from src.commands.backup_command import run_backup_command
-    from src.config import load_config, resolve_backup_dir
+    from remarkablesync.commands.backup_command import run_backup_command
+    from remarkablesync.config import load_config, resolve_backup_dir
 
     cfg = load_config()
 
@@ -292,7 +292,7 @@ def pdf(
     Converts reMarkable notebooks to PDF with template backgrounds.
     By default, only converts notebooks that were updated in the last backup.
     """
-    from src.commands.convert_command import run_convert_command
+    from remarkablesync.commands.convert_command import run_convert_command
 
     sys.exit(run_convert_command(backup_dir, output_dir, log_level, force_all, sample, notebook))
 
@@ -343,8 +343,8 @@ def sync(
     if not check_config_compatibility():
         sys.exit(1)
 
-    from src.commands.sync_command import run_sync_command
-    from src.config import load_config, resolve_backup_dir
+    from remarkablesync.commands.sync_command import run_sync_command
+    from remarkablesync.config import load_config, resolve_backup_dir
 
     cfg = load_config()
 
@@ -477,8 +477,8 @@ def md(
     if not check_config_compatibility():
         sys.exit(1)
 
-    from src.commands.pipeline import run_pipeline
-    from src.config import load_config, resolve_backup_dir, resolve_saved_directory
+    from remarkablesync.commands.pipeline import run_pipeline
+    from remarkablesync.config import load_config, resolve_backup_dir, resolve_saved_directory
 
     cfg = load_config()
 
@@ -497,7 +497,7 @@ def md(
     if not ai_model:
         ai_model = cfg.get("ai_model", "")
     if use_ai_ocr and not ai_api_key:
-        from src.keyring_store import (
+        from remarkablesync.keyring_store import (
             KEY_CLAUDE_API_KEY,
             KEY_GITHUB_TOKEN,
             KEY_GOOGLE_API_KEY,
@@ -560,8 +560,8 @@ def config(show: bool, log_level: str):
     Use --show to view current settings without making changes.
     """
     if show:
-        from src.commands.config_command import print_config_summary
-        from src.config import get_config_path, load_config
+        from remarkablesync.commands.config_command import print_config_summary
+        from remarkablesync.config import get_config_path, load_config
 
         config_path = get_config_path()
         if not config_path.exists():
@@ -573,7 +573,7 @@ def config(show: bool, log_level: str):
         print_config_summary(cfg, config_path)
         sys.exit(0)
 
-    from src.commands.config_command import run_config_command
+    from remarkablesync.commands.config_command import run_config_command
 
     sys.exit(run_config_command(log_level=log_level))
 
@@ -660,10 +660,10 @@ def test_md(
     import shutil
     import tempfile
 
-    from src.ai import get_provider as get_ai_provider
-    from src.config import get_log_dir, load_config
-    from src.ocr.ocr_engine import OCREngine
-    from src.utils.logging import setup_logging
+    from remarkablesync.ai import get_provider as get_ai_provider
+    from remarkablesync.config import get_log_dir, load_config
+    from remarkablesync.ocr.ocr_engine import OCREngine
+    from remarkablesync.utils.logging import setup_logging
 
     setup_logging(log_level, log_dir=get_log_dir())
 
@@ -678,7 +678,7 @@ def test_md(
     if not ai_model:
         ai_model = cfg.get("ai_model", "")
     if not ai_api_key:
-        from src.keyring_store import (
+        from remarkablesync.keyring_store import (
             KEY_CLAUDE_API_KEY,
             KEY_GITHUB_TOKEN,
             KEY_GOOGLE_API_KEY,
@@ -764,7 +764,7 @@ def test_md(
 
         # Run OCR on the chunk images
         if chunk_images and engine.use_ai and engine.ai_provider:
-            from src.ai.base_provider import AIProviderError
+            from remarkablesync.ai.base_provider import AIProviderError
 
             all_text_parts = []
             for i, chunk_path in enumerate(chunk_images):
@@ -811,7 +811,7 @@ def test_md(
 @cli.command("check-update")
 def check_update():
     """Check for a newer version of RemarkableSync."""
-    from src.update_checker import check_for_update, format_update_message
+    from remarkablesync.update_checker import check_for_update, format_update_message
 
     click.echo("Checking for updates...")
     latest = check_for_update(force=True)
@@ -864,8 +864,8 @@ def watch(
     By default, detaches from the terminal and runs in the background.
     Use --foreground to keep it attached.
     """
-    from src.commands.watch_command import INTERVAL_CHOICES, run_watch_command
-    from src.config import (
+    from remarkablesync.commands.watch_command import INTERVAL_CHOICES, run_watch_command
+    from remarkablesync.config import (
         get_lock_dir,
         load_config,
         resolve_backup_dir,
@@ -916,7 +916,7 @@ def watch(
     if not foreground:
         # Check if already running before spawning
         backup_dir = resolve_backup_dir(None, cfg)
-        from src.commands.watch_command import FileLock
+        from remarkablesync.commands.watch_command import FileLock
 
         process_lock_path = get_lock_dir(backup_dir) / ".remarkable_watch_process.lock"
         test_lock = FileLock(process_lock_path)
@@ -939,7 +939,7 @@ def watch(
     output_dir = resolve_saved_directory(cfg.get("output_dir"))
     mode = "md" if ("ocr" in cfg.get("sync_actions", ["backup", "pdf"]) and output_dir) else "sync"
 
-    from src.keyring_store import KEY_CLAUDE_API_KEY, KEY_GITHUB_TOKEN, get_secret
+    from remarkablesync.keyring_store import KEY_CLAUDE_API_KEY, KEY_GITHUB_TOKEN, get_secret
 
     def run_once() -> int:
         # Reload config each cycle so edits apply without restarting watch.
@@ -958,7 +958,7 @@ def watch(
         tags = c.get("tags", "reMarkable")
 
         if "ocr" in sync_actions and odir:
-            from src.commands.pipeline import run_pipeline
+            from remarkablesync.commands.pipeline import run_pipeline
 
             return run_pipeline(
                 backup_dir=bdir,
@@ -977,7 +977,7 @@ def watch(
                 **connection_options,
             )
 
-        from src.commands.sync_command import run_sync_command
+        from remarkablesync.commands.sync_command import run_sync_command
 
         return run_sync_command(
             backup_dir=bdir,
@@ -1022,7 +1022,7 @@ def _detach_watch():
     """Re-launch this script as a detached background process."""
     import subprocess as sp
 
-    from src.commands.watch_command import _build_watch_launch_args
+    from remarkablesync.commands.watch_command import _build_watch_launch_args
 
     if sys.platform == "win32":
         args = _build_watch_launch_args()
@@ -1056,7 +1056,7 @@ def _detach_watch():
 @cli.command("status-ui-smoke-test", hidden=True)
 def status_ui_smoke_test():
     """Exercise the packaged status UI without tablet access or configuration."""
-    from src.commands.watch_command import _StatusWindow, _WatchTray
+    from remarkablesync.commands.watch_command import _StatusWindow, _WatchTray
 
     errors = []
 
@@ -1079,7 +1079,7 @@ def status_ui_smoke_test():
                         bundle = Path(sys._MEIPASS)
                         assert Path(root.tk.eval("info library")).is_relative_to(bundle)
                         assert Path(root.tk.eval("set tk_library")).is_relative_to(bundle)
-                        assert (bundle / "docs" / "logo.png").is_file()
+                        assert (bundle / "remarkablesync" / "logo.png").is_file()
                     self._hide()
                     assert root.state() == "withdrawn", "Window did not hide"
                     self._tray.show_status_window()
@@ -1138,7 +1138,7 @@ def main():
 
     if not has_command and "--version" not in sys.argv and "--help" not in sys.argv:
         # Load config to decide which pipeline to run
-        from src.config import get_config_path, load_config
+        from remarkablesync.config import get_config_path, load_config
 
         if not get_config_path().exists():
             click.echo("[ERROR] No configuration found.", err=True)

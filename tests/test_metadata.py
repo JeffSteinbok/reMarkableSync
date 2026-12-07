@@ -4,7 +4,7 @@ import json
 import os
 from unittest.mock import patch
 
-from src.backup.metadata import FileMetadata
+from remarkablesync.backup.metadata import FileMetadata
 
 
 class TestFileMetadataLoadSave:

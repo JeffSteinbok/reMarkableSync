@@ -78,7 +78,7 @@ After publishing, verify your package:
 
 ## Updating Versions
 
-The version is automatically read from `src/__version__.py`. When you create a new release:
+The version is automatically read from `remarkablesync/__version__.py`. When you create a new release:
 
 1. The `release.yml` workflow bumps the version
 2. Creates a GitHub release
@@ -93,11 +93,11 @@ The version is automatically read from `src/__version__.py`. When you create a n
 
 ### Error: "Package already exists"
 - You're trying to upload the same version twice
-- Bump the version in `src/__version__.py`
+- Bump the version in `remarkablesync/__version__.py`
 - PyPI doesn't allow overwriting versions
 
 ### Error: "Invalid distribution"
-- Check that `setup.py` is correct
+- Check that `pyproject.toml` is correct
 - Run `twine check dist/*` locally
 - Ensure all required fields are filled
 
@@ -110,7 +110,7 @@ The version is automatically read from `src/__version__.py`. When you create a n
 ## Workflow Files
 
 - `.github/workflows/publish-pypi.yml` - Automated PyPI publishing
-- `setup.py` - Package configuration
+- `pyproject.toml` - Package configuration
 - `requirements.txt` - Dependencies
 
 ## Notes

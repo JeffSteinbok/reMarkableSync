@@ -14,7 +14,7 @@ import platform
 from pathlib import Path
 from typing import Any, Dict
 
-from src.__version__ import __version__
+from remarkablesync.__version__ import __version__
 
 # Minimum config version required. Bump this when config format changes
 # in a way that requires user to re-run the config wizard.
@@ -207,8 +207,8 @@ def _migrate_plaintext_password(data: Dict[str, Any]) -> bool:
 
     # Try to migrate to keyring
     try:
-        from src.backup.connection import ReMarkableConnection
-        from src.backup.credential_store import create_credential_store
+        from remarkablesync.backup.connection import ReMarkableConnection
+        from remarkablesync.backup.credential_store import create_credential_store
 
         store = create_credential_store(use_keyring=True)
         service = ReMarkableConnection.KEYRING_SERVICE

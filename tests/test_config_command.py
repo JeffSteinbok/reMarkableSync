@@ -16,7 +16,7 @@ class TestParseFolderMetadata:
 
     def test_parses_toplevel_collection(self):
         """Extracts folder name from top-level collection."""
-        from src.commands.config_command import _parse_folder_metadata
+        from remarkablesync.commands.config_command import _parse_folder_metadata
 
         folders = []
         metadata = json.dumps({"type": "CollectionType", "parent": "", "visibleName": "Work"})
@@ -27,7 +27,7 @@ class TestParseFolderMetadata:
 
     def test_ignores_nested_collection(self):
         """Ignores collections that have a parent."""
-        from src.commands.config_command import _parse_folder_metadata
+        from remarkablesync.commands.config_command import _parse_folder_metadata
 
         folders = []
         metadata = json.dumps(
@@ -40,7 +40,7 @@ class TestParseFolderMetadata:
 
     def test_ignores_document_type(self):
         """Ignores DocumentType metadata."""
-        from src.commands.config_command import _parse_folder_metadata
+        from remarkablesync.commands.config_command import _parse_folder_metadata
 
         folders = []
         metadata = json.dumps({"type": "DocumentType", "parent": "", "visibleName": "My Notebook"})
@@ -51,7 +51,7 @@ class TestParseFolderMetadata:
 
     def test_handles_empty_string(self):
         """Handles empty JSON string gracefully."""
-        from src.commands.config_command import _parse_folder_metadata
+        from remarkablesync.commands.config_command import _parse_folder_metadata
 
         folders = []
         _parse_folder_metadata("", folders)
@@ -59,7 +59,7 @@ class TestParseFolderMetadata:
 
     def test_handles_whitespace_only(self):
         """Handles whitespace-only input."""
-        from src.commands.config_command import _parse_folder_metadata
+        from remarkablesync.commands.config_command import _parse_folder_metadata
 
         folders = []
         _parse_folder_metadata("   \n\t  ", folders)
@@ -67,7 +67,7 @@ class TestParseFolderMetadata:
 
     def test_handles_invalid_json(self):
         """Handles malformed JSON gracefully."""
-        from src.commands.config_command import _parse_folder_metadata
+        from remarkablesync.commands.config_command import _parse_folder_metadata
 
         folders = []
         _parse_folder_metadata("not valid json {", folders)
@@ -75,7 +75,7 @@ class TestParseFolderMetadata:
 
     def test_handles_missing_visible_name(self):
         """Ignores folders without visibleName."""
-        from src.commands.config_command import _parse_folder_metadata
+        from remarkablesync.commands.config_command import _parse_folder_metadata
 
         folders = []
         metadata = json.dumps({"type": "CollectionType", "parent": ""})
@@ -86,7 +86,7 @@ class TestParseFolderMetadata:
 
     def test_multiple_calls_accumulate(self):
         """Multiple calls accumulate folder names."""
-        from src.commands.config_command import _parse_folder_metadata
+        from remarkablesync.commands.config_command import _parse_folder_metadata
 
         folders = []
 
@@ -111,14 +111,14 @@ class TestPrintStatusMessage:
 
     def test_success_message_runs(self, capsys):
         """Success messages use green styling."""
-        from src.commands.config_command import _print_status_message
+        from remarkablesync.commands.config_command import _print_status_message
 
         _print_status_message("Configuration saved!", success=True)
         # Just verify it doesn't crash - Rich output is hard to test
 
     def test_failure_message_runs(self, capsys):
         """Failure/abort messages use yellow styling."""
-        from src.commands.config_command import _print_status_message
+        from remarkablesync.commands.config_command import _print_status_message
 
         _print_status_message("Aborted.", success=False)
         # Just verify it doesn't crash
@@ -134,7 +134,7 @@ class TestPrintConfigSummary:
 
     def test_prints_usb_mode(self, capsys):
         """Prints USB connection mode."""
-        from src.commands.config_command import print_config_summary
+        from remarkablesync.commands.config_command import print_config_summary
 
         cfg = {
             "connection_mode": "usb",
@@ -145,7 +145,7 @@ class TestPrintConfigSummary:
 
     def test_prints_wifi_mode_with_host(self, capsys):
         """Prints WiFi mode with host."""
-        from src.commands.config_command import print_config_summary
+        from remarkablesync.commands.config_command import print_config_summary
 
         cfg = {
             "connection_mode": "wifi",
@@ -157,7 +157,7 @@ class TestPrintConfigSummary:
 
     def test_prints_cloud_auth_storage(self, capsys):
         """Cloud mode identifies keyring-backed authentication."""
-        from src.commands.config_command import print_config_summary
+        from remarkablesync.commands.config_command import print_config_summary
 
         print_config_summary(
             {
@@ -170,7 +170,7 @@ class TestPrintConfigSummary:
 
     def test_prints_password_masked(self, capsys):
         """Password is shown as masked."""
-        from src.commands.config_command import print_config_summary
+        from remarkablesync.commands.config_command import print_config_summary
 
         cfg = {
             "connection_mode": "usb",
@@ -182,7 +182,7 @@ class TestPrintConfigSummary:
 
     def test_handles_missing_optional_fields(self, capsys):
         """Handles missing optional config fields."""
-        from src.commands.config_command import print_config_summary
+        from remarkablesync.commands.config_command import print_config_summary
 
         cfg = {}
 
@@ -190,7 +190,7 @@ class TestPrintConfigSummary:
 
     def test_prints_with_config_path(self, capsys):
         """Prints config file path when provided."""
-        from src.commands.config_command import print_config_summary
+        from remarkablesync.commands.config_command import print_config_summary
 
         cfg = {
             "connection_mode": "usb",
@@ -200,7 +200,7 @@ class TestPrintConfigSummary:
 
     def test_prints_sync_actions(self, capsys):
         """Prints sync actions when present."""
-        from src.commands.config_command import print_config_summary
+        from remarkablesync.commands.config_command import print_config_summary
 
         cfg = {
             "connection_mode": "usb",
@@ -211,7 +211,7 @@ class TestPrintConfigSummary:
 
     def test_prints_ai_provider(self, capsys):
         """Prints AI provider when OCR is enabled."""
-        from src.commands.config_command import print_config_summary
+        from remarkablesync.commands.config_command import print_config_summary
 
         cfg = {
             "connection_mode": "usb",
@@ -224,7 +224,7 @@ class TestPrintConfigSummary:
 
     def test_prints_folders(self, capsys):
         """Prints selected folders."""
-        from src.commands.config_command import print_config_summary
+        from remarkablesync.commands.config_command import print_config_summary
 
         cfg = {
             "connection_mode": "usb",
@@ -275,9 +275,9 @@ class FakeInquirer:
 class TestConfigureCloudAuth:
     """Tests for the cloud pairing step in the config wizard."""
 
-    @patch("src.backup.cloud_connection.ReMarkableCloudConnection")
+    @patch("remarkablesync.backup.cloud_connection.ReMarkableCloudConnection")
     def test_pairs_new_cloud_device(self, mock_connection_cls, capsys):
-        from src.commands.config_command import _configure_cloud_auth
+        from remarkablesync.commands.config_command import _configure_cloud_auth
 
         connection = MagicMock()
         connection.get_saved_password.return_value = None
@@ -291,9 +291,9 @@ class TestConfigureCloudAuth:
         connection.disconnect.assert_called_once()
         assert "token saved to keyring" in capsys.readouterr().out
 
-    @patch("src.backup.cloud_connection.ReMarkableCloudConnection")
+    @patch("remarkablesync.backup.cloud_connection.ReMarkableCloudConnection")
     def test_verifies_existing_cloud_token(self, mock_connection_cls, capsys):
-        from src.commands.config_command import _configure_cloud_auth
+        from remarkablesync.commands.config_command import _configure_cloud_auth
 
         connection = MagicMock()
         connection.get_saved_password.return_value = "saved-token"
@@ -307,9 +307,9 @@ class TestConfigureCloudAuth:
         connection.disconnect.assert_called_once()
         assert "authentication verified" in capsys.readouterr().out
 
-    @patch("src.backup.cloud_connection.ReMarkableCloudConnection")
+    @patch("remarkablesync.backup.cloud_connection.ReMarkableCloudConnection")
     def test_rejects_invalid_pairing_code(self, mock_connection_cls, capsys):
-        from src.commands.config_command import _configure_cloud_auth
+        from remarkablesync.commands.config_command import _configure_cloud_auth
 
         connection = MagicMock()
         connection.get_saved_password.return_value = None
@@ -322,9 +322,9 @@ class TestConfigureCloudAuth:
         connection.disconnect.assert_called_once()
         assert "must be 8 characters" in capsys.readouterr().out
 
-    @patch("src.backup.cloud_connection.ReMarkableCloudConnection")
+    @patch("remarkablesync.backup.cloud_connection.ReMarkableCloudConnection")
     def test_reports_cloud_authentication_failure(self, mock_connection_cls, capsys):
-        from src.commands.config_command import _configure_cloud_auth
+        from remarkablesync.commands.config_command import _configure_cloud_auth
 
         connection = MagicMock()
         connection.get_saved_password.return_value = "expired-token"
@@ -339,8 +339,8 @@ class TestConfigureCloudAuth:
 
 
 def test_run_config_command_without_ocr_preserves_embed_images(capsys, tmp_path):
-    from src.backup import InMemoryCredentialStore
-    from src.commands.config_command import run_config_command
+    from remarkablesync.backup import InMemoryCredentialStore
+    from remarkablesync.commands.config_command import run_config_command
 
     credentials = MagicMock(wraps=InMemoryCredentialStore())
     credentials.set_password("reMarkableSync", "reMarkable_ssh", "saved-password")
@@ -371,9 +371,12 @@ def test_run_config_command_without_ocr_preserves_embed_images(capsys, tmp_path)
             sys.modules,
             {"InquirerPy": fake_inquirer_module, "InquirerPy.separator": fake_separator_module},
         ),
-        patch("src.config.get_config_path", return_value=path),
-        patch("src.config.get_log_dir", return_value=tmp_path),
-        patch("src.backup.credential_store.create_credential_store", return_value=credentials),
+        patch("remarkablesync.config.get_config_path", return_value=path),
+        patch("remarkablesync.config.get_log_dir", return_value=tmp_path),
+        patch(
+            "remarkablesync.backup.credential_store.create_credential_store",
+            return_value=credentials,
+        ),
     ):
         assert run_config_command() == 0
 
@@ -398,8 +401,8 @@ def test_run_config_command_without_ocr_preserves_embed_images(capsys, tmp_path)
 def test_wifi_setup_reuses_wizard_password(
     existing_password, keyring_flag, consent, expected_password, capsys
 ):
-    from src.backup import InMemoryCredentialStore
-    from src.commands.config_command import _run_wizard
+    from remarkablesync.backup import InMemoryCredentialStore
+    from remarkablesync.commands.config_command import _run_wizard
 
     password = "test-credential"
     credentials = MagicMock(wraps=InMemoryCredentialStore())
@@ -425,13 +428,19 @@ def test_wifi_setup_reuses_wizard_password(
     fake_inquirer.confirm = MagicMock(wraps=fake_inquirer.confirm)
 
     with (
-        patch("src.backup.credential_store.create_credential_store", return_value=credentials),
-        patch("src.commands.config_command._enable_wifi_ssh", return_value="192.0.2.1") as enable,
         patch(
-            "src.commands.config_command._get_folder_choices_live", return_value=[]
+            "remarkablesync.backup.credential_store.create_credential_store",
+            return_value=credentials,
+        ),
+        patch(
+            "remarkablesync.commands.config_command._enable_wifi_ssh", return_value="192.0.2.1"
+        ) as enable,
+        patch(
+            "remarkablesync.commands.config_command._get_folder_choices_live", return_value=[]
         ) as get_folders,
         patch(
-            "src.commands.config_command.save_config", return_value=Path("/tmp/config.json")
+            "remarkablesync.commands.config_command.save_config",
+            return_value=Path("/tmp/config.json"),
         ) as save,
     ):
         assert _run_wizard({"password_in_keyring": keyring_flag}, fake_inquirer) == 0
@@ -463,7 +472,7 @@ def test_wifi_setup_reuses_wizard_password(
 
 
 def test_run_config_command_saves_cloud_missing_policy(capsys):
-    from src.commands.config_command import _run_wizard
+    from remarkablesync.commands.config_command import _run_wizard
 
     fake_inquirer = FakeInquirer(
         [
@@ -492,9 +501,9 @@ def test_run_config_command_saves_cloud_missing_policy(capsys):
     }
 
     with (
-        patch("src.commands.config_command._configure_cloud_auth", return_value=True),
+        patch("remarkablesync.commands.config_command._configure_cloud_auth", return_value=True),
         patch(
-            "src.commands.config_command.save_config",
+            "remarkablesync.commands.config_command.save_config",
             return_value=Path("/tmp/config.json"),
         ) as mock_save,
     ):
@@ -516,7 +525,7 @@ def test_main_without_config_requires_running_config_first(capsys, tmp_path):
     missing = tmp_path / "remarkablesync" / "config.json"
 
     with (
-        patch("src.config.get_config_path", return_value=missing),
+        patch("remarkablesync.config.get_config_path", return_value=missing),
         patch.object(sys, "argv", ["reMarkableSync.py"]),
         patch.object(reMarkableSync, "cli") as mock_cli,
         pytest.raises(SystemExit) as raised,
@@ -532,9 +541,9 @@ def test_main_without_config_requires_running_config_first(capsys, tmp_path):
 
 @pytest.mark.parametrize("folders", [[], ["Work", "Personal"]])
 def test_cloud_folder_choices_include_root_only_when_folders_exist(folders):
-    from src.commands.config_command import _get_cloud_folder_choices
+    from remarkablesync.commands.config_command import _get_cloud_folder_choices
 
-    with patch("src.backup.cloud_connection.ReMarkableCloudConnection") as connection:
+    with patch("remarkablesync.backup.cloud_connection.ReMarkableCloudConnection") as connection:
         cloud = connection.return_value
         cloud.list_top_level_folders.return_value = folders
 

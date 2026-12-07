@@ -4,7 +4,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from src.auth.github_device_flow import (
+from remarkablesync.auth.github_device_flow import (
     CLIENT_ID,
     DEVICE_CODE_URL,
     TOKEN_URL,
@@ -29,7 +29,7 @@ class TestRequestDeviceCode:
         mock_resp.raise_for_status = MagicMock()
 
         with patch(
-            "src.auth.github_device_flow.requests.post", return_value=mock_resp
+            "remarkablesync.auth.github_device_flow.requests.post", return_value=mock_resp
         ) as mock_post:
             result = request_device_code()
 
@@ -45,7 +45,7 @@ class TestRequestDeviceCode:
         mock_resp = MagicMock()
         mock_resp.raise_for_status.side_effect = Exception("403 Forbidden")
 
-        with patch("src.auth.github_device_flow.requests.post", return_value=mock_resp):
+        with patch("remarkablesync.auth.github_device_flow.requests.post", return_value=mock_resp):
             with pytest.raises(Exception, match="403"):
                 request_device_code()
 
@@ -57,8 +57,8 @@ class TestPollForToken:
         mock_resp = MagicMock()
         mock_resp.json.return_value = {"access_token": "ghu_abc123"}
 
-        with patch("src.auth.github_device_flow.requests.post", return_value=mock_resp):
-            with patch("src.auth.github_device_flow.time.sleep"):
+        with patch("remarkablesync.auth.github_device_flow.requests.post", return_value=mock_resp):
+            with patch("remarkablesync.auth.github_device_flow.time.sleep"):
                 token, err = poll_for_token("dc-123", interval=0, expires_in=10)
 
         assert token == "ghu_abc123"
@@ -73,10 +73,10 @@ class TestPollForToken:
         success_resp.json.return_value = {"access_token": "ghu_final"}
 
         with patch(
-            "src.auth.github_device_flow.requests.post",
+            "remarkablesync.auth.github_device_flow.requests.post",
             side_effect=[pending_resp, success_resp],
         ):
-            with patch("src.auth.github_device_flow.time.sleep"):
+            with patch("remarkablesync.auth.github_device_flow.time.sleep"):
                 token, err = poll_for_token("dc-123", interval=0, expires_in=60)
 
         assert token == "ghu_final"
@@ -86,8 +86,8 @@ class TestPollForToken:
         mock_resp = MagicMock()
         mock_resp.json.return_value = {"error": "expired_token"}
 
-        with patch("src.auth.github_device_flow.requests.post", return_value=mock_resp):
-            with patch("src.auth.github_device_flow.time.sleep"):
+        with patch("remarkablesync.auth.github_device_flow.requests.post", return_value=mock_resp):
+            with patch("remarkablesync.auth.github_device_flow.time.sleep"):
                 token, err = poll_for_token("dc-123", interval=0, expires_in=60)
 
         assert token is None
@@ -97,8 +97,8 @@ class TestPollForToken:
         mock_resp = MagicMock()
         mock_resp.json.return_value = {"error": "access_denied"}
 
-        with patch("src.auth.github_device_flow.requests.post", return_value=mock_resp):
-            with patch("src.auth.github_device_flow.time.sleep"):
+        with patch("remarkablesync.auth.github_device_flow.requests.post", return_value=mock_resp):
+            with patch("remarkablesync.auth.github_device_flow.time.sleep"):
                 token, err = poll_for_token("dc-123", interval=0, expires_in=60)
 
         assert token is None
@@ -113,10 +113,10 @@ class TestPollForToken:
         success_resp.json.return_value = {"access_token": "ghu_slow"}
 
         with patch(
-            "src.auth.github_device_flow.requests.post",
+            "remarkablesync.auth.github_device_flow.requests.post",
             side_effect=[slow_resp, success_resp],
         ):
-            with patch("src.auth.github_device_flow.time.sleep"):
+            with patch("remarkablesync.auth.github_device_flow.time.sleep"):
                 token, err = poll_for_token("dc-123", interval=0, expires_in=60)
 
         assert token == "ghu_slow"
@@ -128,8 +128,8 @@ class TestPollForToken:
             "error_description": "unexpected",
         }
 
-        with patch("src.auth.github_device_flow.requests.post", return_value=mock_resp):
-            with patch("src.auth.github_device_flow.time.sleep"):
+        with patch("remarkablesync.auth.github_device_flow.requests.post", return_value=mock_resp):
+            with patch("remarkablesync.auth.github_device_flow.time.sleep"):
                 token, err = poll_for_token("dc-123", interval=0, expires_in=60)
 
         assert token is None
@@ -140,10 +140,14 @@ class TestPollForToken:
         pending_resp = MagicMock()
         pending_resp.json.return_value = {"error": "authorization_pending"}
 
-        with patch("src.auth.github_device_flow.requests.post", return_value=pending_resp):
-            with patch("src.auth.github_device_flow.time.sleep"):
+        with patch(
+            "remarkablesync.auth.github_device_flow.requests.post", return_value=pending_resp
+        ):
+            with patch("remarkablesync.auth.github_device_flow.time.sleep"):
                 # Use a very short expires_in and patch time to simulate timeout
-                with patch("src.auth.github_device_flow.time.time", side_effect=[0, 0, 1000]):
+                with patch(
+                    "remarkablesync.auth.github_device_flow.time.time", side_effect=[0, 0, 1000]
+                ):
                     token, err = poll_for_token("dc-123", interval=0, expires_in=5)
 
         assert token is None
@@ -163,9 +167,11 @@ class TestDeviceFlowAuthenticate:
         }
         callback = MagicMock()
 
-        with patch("src.auth.github_device_flow.request_device_code", return_value=device_data):
+        with patch(
+            "remarkablesync.auth.github_device_flow.request_device_code", return_value=device_data
+        ):
             with patch(
-                "src.auth.github_device_flow.poll_for_token",
+                "remarkablesync.auth.github_device_flow.poll_for_token",
                 return_value=("ghu_full", None),
             ):
                 token, err = device_flow_authenticate(on_code_received=callback)
@@ -183,9 +189,11 @@ class TestDeviceFlowAuthenticate:
             "expires_in": 900,
         }
 
-        with patch("src.auth.github_device_flow.request_device_code", return_value=device_data):
+        with patch(
+            "remarkablesync.auth.github_device_flow.request_device_code", return_value=device_data
+        ):
             with patch(
-                "src.auth.github_device_flow.poll_for_token",
+                "remarkablesync.auth.github_device_flow.poll_for_token",
                 return_value=("ghu_no_cb", None),
             ):
                 token, err = device_flow_authenticate()

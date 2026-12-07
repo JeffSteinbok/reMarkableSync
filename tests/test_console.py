@@ -1,6 +1,6 @@
 """Tests for the console utility module."""
 
-from src.utils.console import (
+from remarkablesync.utils.console import (
     create_progress,
     print_error,
     print_status,
