@@ -185,8 +185,42 @@ class TestSSHSession:
             with pytest.raises(TimeoutError, match="SSH command timed out"):
                 session.execute("find /")
 
+        assert release.wait(5)
         client.close.assert_called_once()
         assert not session.is_connected
+
+    def test_execute_timeout_returns_while_transport_close_is_blocked(self):
+        session = SSHSession()
+        client = MagicMock()
+        session._ssh_client = client
+        session._scp_client = MagicMock()
+        closing, release, closed = Event(), Event(), Event()
+
+        def exec_command(*args, **kwargs):
+            closed.wait(5)
+            raise paramiko.SSHException("Channel closed")
+
+        def close():
+            closing.set()
+            release.wait(1)
+            closed.set()
+
+        client.exec_command.side_effect = exec_command
+        client.close.side_effect = close
+
+        try:
+            with patch("remarkablesync.backup.ssh_session._COMMAND_IDLE_TIMEOUT", 0.05):
+                with pytest.raises(TimeoutError, match="SSH command timed out"):
+                    session.execute("find /")
+
+            assert closing.wait(5)
+            assert not closed.is_set()
+            assert not session.is_connected
+            with pytest.raises(ConnectionError, match="Not connected"):
+                session.get_file("/remote/file", "/local/file")
+        finally:
+            release.set()
+            assert closed.wait(5)
 
     def test_execute_raises_when_not_connected(self):
         """execute raises ConnectionError when not connected."""

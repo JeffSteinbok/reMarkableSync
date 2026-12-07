@@ -260,7 +260,7 @@ class SSHSession:
                 return result.result()
             remaining = idle_timeout - (time.monotonic() - last_activity)
 
-        self._cleanup()
+        self._cleanup(in_background=True)
         raise TimeoutError(f"SSH command timed out after {idle_timeout:g} seconds of inactivity")
 
     def get_file(self, remote_path: str, local_path: str) -> None:
@@ -279,12 +279,22 @@ class SSHSession:
 
         self._scp_client.get(remote_path, local_path)
 
-    def _cleanup(self) -> None:
+    def _cleanup(self, *, in_background: bool = False) -> None:
         """Clean up any partial connection state."""
-        if self._ssh_client:
+        client = self._ssh_client
+        self._ssh_client = None
+        self._scp_client = None
+        if client is None:
+            return
+
+        def close_client():
             try:
-                self._ssh_client.close()
+                client.close()
             except Exception:
                 pass
-            self._ssh_client = None
-        self._scp_client = None
+
+        if in_background:
+            # Transport shutdown can itself wait. Keep it off the command timeout path.
+            Thread(target=close_client, daemon=True).start()
+        else:
+            close_client()
