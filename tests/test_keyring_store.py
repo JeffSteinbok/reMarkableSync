@@ -5,7 +5,7 @@ from unittest.mock import patch
 import pytest
 from keyring import core
 
-from src import keyring_store
+from remarkablesync import keyring_store
 from tests.conftest import BlockedKeyring
 
 

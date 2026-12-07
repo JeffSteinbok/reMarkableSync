@@ -13,6 +13,7 @@ import sys
 import threading
 import time
 from datetime import datetime, timedelta, timezone
+from importlib.resources import as_file, files
 from io import BytesIO
 from pathlib import Path
 from typing import Any, Callable, Optional
@@ -334,15 +335,14 @@ class _WatchTray:
 
     def _build_icon_image(self, color: str = None):
         """Load the app logo for tray icon, with colored status dot in corner."""
-        from pathlib import Path
-
         from PIL import Image, ImageChops, ImageDraw
 
         # Try to load the logo
-        logo_path = Path(__file__).parent.parent.parent / "docs" / "logo.png"
-        if logo_path.exists():
+        logo = files("remarkablesync").joinpath("logo.png")
+        if logo.is_file():
             try:
-                image = Image.open(logo_path).convert("RGBA")
+                with logo.open("rb") as logo_stream:
+                    image = Image.open(logo_stream).convert("RGBA")
                 if sys.platform == "darwin":
                     red, green, blue, source_alpha = image.split()
                     brightness = ImageChops.lighter(red, ImageChops.lighter(green, blue))
@@ -843,10 +843,11 @@ class _MacStatusWindow:
                 info["CFBundleName"] = "reMarkableSync"
                 info["CFBundleDisplayName"] = "reMarkableSync"
 
-        logo_path = Path(__file__).parent.parent.parent / "docs" / "logo.png"
-        if logo_path.exists():
+        logo = files("remarkablesync").joinpath("logo.png")
+        if logo.is_file():
             buffer = BytesIO()
-            _build_macos_dock_icon(logo_path).save(buffer, format="PNG")
+            with as_file(logo) as logo_path:
+                _build_macos_dock_icon(logo_path).save(buffer, format="PNG")
             image = NSImage.alloc().initWithData_(NSData(buffer.getvalue()))
             if image is not None:
                 image.setTemplate_(False)

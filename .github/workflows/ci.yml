@@ -5,7 +5,7 @@ on:
     branches:
       - main
     paths-ignore:
-      - 'src/__version__.py'
+      - 'remarkablesync/__version__.py'
       - 'docs/**'
       - '**/*.md'
       - '.github/ISSUE_TEMPLATE/**'

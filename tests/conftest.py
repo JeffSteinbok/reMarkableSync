@@ -42,7 +42,7 @@ def pytest_configure(config):
 @pytest.fixture
 def runtime_dir(monkeypatch, tmp_path) -> Path:
     directory = tmp_path / "runtime"
-    monkeypatch.setattr("src.config.get_runtime_dir", lambda: directory)
+    monkeypatch.setattr("remarkablesync.config.get_runtime_dir", lambda: directory)
     return directory
 
 

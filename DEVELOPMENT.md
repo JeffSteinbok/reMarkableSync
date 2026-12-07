@@ -18,7 +18,7 @@ Only changed notebooks are processed on each run.
 ```
 RemarkableSync/
 ├── reMarkableSync.py           # CLI entry point (click commands)
-├── src/
+├── remarkablesync/
 │   ├── ai/                     # AI provider abstraction
 │   │   ├── base_provider.py    # BaseAIProvider ABC, error classes, prompt templates
 │   │   ├── github_models_provider.py  # GitHub Models (OpenAI-compatible)

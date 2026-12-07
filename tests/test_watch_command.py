@@ -8,8 +8,8 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from src.commands import TABLET_UNREACHABLE
-from src.commands.watch_command import (
+from remarkablesync.commands import TABLET_UNREACHABLE
+from remarkablesync.commands.watch_command import (
     FileLock,
     _build_macos_dock_icon,
     _format_interval,
@@ -27,12 +27,14 @@ pytestmark = pytest.mark.usefixtures("runtime_dir")
 
 
 def test_watch_keeps_both_locks_and_log_outside_backup(monkeypatch, tmp_path, runtime_dir):
-    from src.config import get_lock_dir, get_log_dir
+    from remarkablesync.config import get_lock_dir, get_log_dir
 
     backup = tmp_path / "OneDrive" / "backup"
     tray = _WatchTray("sync", False, 1, backup_dir=backup)
-    monkeypatch.setattr("src.commands.watch_command._WatchTray", lambda **kwargs: tray)
-    monkeypatch.setattr("src.commands.watch_command._interruptible_sleep", lambda *args: None)
+    monkeypatch.setattr("remarkablesync.commands.watch_command._WatchTray", lambda **kwargs: tray)
+    monkeypatch.setattr(
+        "remarkablesync.commands.watch_command._interruptible_sleep", lambda *args: None
+    )
     lock_dir = get_lock_dir(backup)
 
     def run_once():
@@ -75,7 +77,7 @@ def test_periodic_watch_waits_at_normal_interval_and_sync_now_resets_backoff(
         if len(waits) == 7:
             tray.quit_event.set()
 
-    monkeypatch.setattr("src.commands.watch_command._interruptible_sleep", wait)
+    monkeypatch.setattr("remarkablesync.commands.watch_command._interruptible_sleep", wait)
     assert _run_watch_loop(300, tmp_path, run_once, "sync", None, None, tray, MagicMock()) == 0
     assert waits == [
         (5, "Idle", None),
@@ -95,7 +97,7 @@ def test_periodic_watch_waits_at_normal_interval_and_sync_now_resets_backoff(
 def test_manual_watch_sync_now_skips_backoff_after_failure(monkeypatch, tmp_path):
     tray = _WatchTray("sync", False, 0, backup_dir=tmp_path)
     wait = MagicMock()
-    monkeypatch.setattr("src.commands.watch_command._interruptible_sleep", wait)
+    monkeypatch.setattr("remarkablesync.commands.watch_command._interruptible_sleep", wait)
     statuses = []
 
     def request_sync(seconds):
@@ -118,7 +120,7 @@ def test_manual_watch_sync_now_skips_backoff_after_failure(monkeypatch, tmp_path
 def test_sync_now_enabled_while_waiting(monkeypatch, status):
     pystray = MagicMock()
     monkeypatch.setitem(sys.modules, "pystray", pystray)
-    monkeypatch.setattr("src.commands.watch_command._is_startup_enabled", lambda: False)
+    monkeypatch.setattr("remarkablesync.commands.watch_command._is_startup_enabled", lambda: False)
     tray = _WatchTray("sync", False, 300)
     tray.set_status(status)
 
@@ -132,7 +134,7 @@ def test_sync_now_enabled_while_waiting(monkeypatch, status):
 def test_tray_pdf_folder_menu_and_action(monkeypatch, tmp_path, configured):
     pystray = MagicMock()
     monkeypatch.setitem(sys.modules, "pystray", pystray)
-    monkeypatch.setattr("src.commands.watch_command._is_startup_enabled", lambda: False)
+    monkeypatch.setattr("remarkablesync.commands.watch_command._is_startup_enabled", lambda: False)
     pdf_dir = tmp_path / "pdf" if configured else None
     tray = _WatchTray("sync", True, 300, pdf_dir=pdf_dir)
     tray._open_folder = MagicMock()
@@ -150,7 +152,7 @@ def test_tray_pdf_folder_menu_and_action(monkeypatch, tmp_path, configured):
 def test_status_window_startup_failure_is_logged_notified_and_retryable(
     monkeypatch, caplog, failure
 ):
-    monkeypatch.setattr("src.commands.watch_command.sys.platform", "win32")
+    monkeypatch.setattr("remarkablesync.commands.watch_command.sys.platform", "win32")
     tray = _WatchTray(mode="sync", enabled=True, interval=300)
     tray._icon = MagicMock()
     window = _StatusWindow(tray)
@@ -184,7 +186,9 @@ def test_status_window_startup_failure_is_logged_notified_and_retryable(
         root.destroy.assert_called_once()
 
     retry = MagicMock()
-    monkeypatch.setattr("src.commands.watch_command._StatusWindow", MagicMock(return_value=retry))
+    monkeypatch.setattr(
+        "remarkablesync.commands.watch_command._StatusWindow", MagicMock(return_value=retry)
+    )
     tray.show_status_window()
     assert tray._status_window is retry
     retry.start.assert_called_once()
@@ -223,7 +227,7 @@ def test_status_window_requests_never_call_tk_from_the_sync_thread():
 
 
 def test_status_window_show_before_startup_and_reopen_use_same_instance(monkeypatch):
-    monkeypatch.setattr("src.commands.watch_command.sys.platform", "win32")
+    monkeypatch.setattr("remarkablesync.commands.watch_command.sys.platform", "win32")
     monkeypatch.setattr(_StatusWindow, "start", MagicMock())
     tray = _WatchTray(mode="sync", enabled=True, interval=300)
 
@@ -270,7 +274,9 @@ def test_watch_logs_status_startup_errors_before_first_sync(monkeypatch, tmp_pat
         finally:
             process_lock.release()
 
-    monkeypatch.setattr("src.commands.watch_command._run_watch_loop", fail_window_before_sync)
+    monkeypatch.setattr(
+        "remarkablesync.commands.watch_command._run_watch_loop", fail_window_before_sync
+    )
     try:
         assert run_watch_command(300, tmp_path / "backup", MagicMock(), log_level="NONE") == 0
         log = (runtime_dir / "logs" / "remarkablesync.log").read_text(encoding="utf-8")
@@ -283,10 +289,10 @@ def test_watch_logs_status_startup_errors_before_first_sync(monkeypatch, tmp_pat
 
 
 def test_macos_status_window_uses_native_appkit(monkeypatch):
-    monkeypatch.setattr("src.commands.watch_command.sys.platform", "darwin")
+    monkeypatch.setattr("remarkablesync.commands.watch_command.sys.platform", "darwin")
     window = MagicMock()
     monkeypatch.setattr(
-        "src.commands.watch_command._MacStatusWindow",
+        "remarkablesync.commands.watch_command._MacStatusWindow",
         MagicMock(return_value=window),
     )
     tray = _WatchTray(mode="sync", enabled=True, interval=300)
@@ -298,7 +304,7 @@ def test_macos_status_window_uses_native_appkit(monkeypatch):
 
 
 def test_macos_icon_uses_template_rendering(monkeypatch):
-    monkeypatch.setattr("src.commands.watch_command.sys.platform", "darwin")
+    monkeypatch.setattr("remarkablesync.commands.watch_command.sys.platform", "darwin")
     image = MagicMock()
     tray = _WatchTray(mode="sync", enabled=True, interval=300)
     tray._icon = MagicMock(_icon_image=image)
@@ -309,7 +315,7 @@ def test_macos_icon_uses_template_rendering(monkeypatch):
 
 
 def test_macos_icon_removes_logo_background(monkeypatch):
-    monkeypatch.setattr("src.commands.watch_command.sys.platform", "darwin")
+    monkeypatch.setattr("remarkablesync.commands.watch_command.sys.platform", "darwin")
     tray = _WatchTray(mode="sync", enabled=True, interval=300)
 
     image = tray._build_icon_image()
@@ -586,7 +592,7 @@ class TestInterruptibleSleep:
 
 
 def test_linux_watch_startup_creates_and_removes_desktop_entry(monkeypatch, tmp_path):
-    from src.commands import watch_command
+    from remarkablesync.commands import watch_command
 
     monkeypatch.setattr(watch_command.sys, "platform", "linux")
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
@@ -610,13 +616,13 @@ def test_linux_watch_startup_creates_and_removes_desktop_entry(monkeypatch, tmp_
 def test_sync_returns_waiting_result_only_for_unreachable_watch_cycles(
     monkeypatch, tmp_path, watch, unreachable, expected
 ):
-    from src.commands.sync_command import run_sync_command
+    from remarkablesync.commands.sync_command import run_sync_command
 
     backup = MagicMock()
     backup.connection.tablet_unreachable = unreachable
     backup.run_backup.return_value = (False, set(), {})
     monkeypatch.setattr(
-        "src.commands.sync_command.ReMarkableBackup", lambda *args, **kwargs: backup
+        "remarkablesync.commands.sync_command.ReMarkableBackup", lambda *args, **kwargs: backup
     )
 
     assert run_sync_command(tmp_path, log_level="NONE", watch=watch) == expected

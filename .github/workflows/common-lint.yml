@@ -23,12 +23,12 @@ jobs:
 
       - name: Run ruff linter
         run: |
-          ruff check src/ tests/
+          ruff check remarkablesync/ tests/
 
       - name: Run black formatter check
         run: |
-          black --check src/ tests/
+          black --check remarkablesync/ tests/
 
       - name: Run isort import sorting check
         run: |
-          isort --check-only src/ tests/
+          isort --check-only remarkablesync/ tests/

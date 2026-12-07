@@ -11,7 +11,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from src.commands import TABLET_UNREACHABLE
+from remarkablesync.commands import TABLET_UNREACHABLE
 
 pytestmark = pytest.mark.usefixtures("runtime_dir")
 
@@ -20,13 +20,13 @@ def test_background_watch_checks_the_machine_local_process_lock(monkeypatch, tmp
     from click.testing import CliRunner
 
     import reMarkableSync as entry
-    from src.commands.watch_command import FileLock
-    from src.config import get_lock_dir
+    from remarkablesync.commands.watch_command import FileLock
+    from remarkablesync.config import get_lock_dir
 
     backup = tmp_path / "OneDrive" / "backup"
     monkeypatch.setattr(entry, "print_header", lambda: None)
     monkeypatch.setattr(
-        "src.config.load_config",
+        "remarkablesync.config.load_config",
         lambda: {"backup_dir": str(backup), "watch_interval": 30},
     )
     detach = MagicMock()
@@ -58,17 +58,17 @@ def test_watch_retries_failed_export_and_passes_pdf_folder(monkeypatch, tmp_path
         "ai_provider": "github",
     }
     monkeypatch.setattr(entry, "print_header", lambda: None)
-    monkeypatch.setattr("src.config.load_config", lambda: config)
-    monkeypatch.setattr("src.keyring_store.get_secret", lambda key: "")
+    monkeypatch.setattr("remarkablesync.config.load_config", lambda: config)
+    monkeypatch.setattr("remarkablesync.keyring_store.get_secret", lambda key: "")
     pipeline = MagicMock(side_effect=[1, 0, 0])
-    monkeypatch.setattr("src.commands.pipeline.run_pipeline", pipeline)
+    monkeypatch.setattr("remarkablesync.commands.pipeline.run_pipeline", pipeline)
 
     def watch(**kwargs):
         assert kwargs["pdf_dir"] == tmp_path / "pdf"
         assert [kwargs["run_once"]() for _ in range(3)] == [1, 0, 0]
         return 0
 
-    monkeypatch.setattr("src.commands.watch_command.run_watch_command", watch)
+    monkeypatch.setattr("remarkablesync.commands.watch_command.run_watch_command", watch)
     result = CliRunner().invoke(entry.cli, ["watch", "--foreground"])
 
     assert result.exit_code == 0, result.output
@@ -82,11 +82,11 @@ def test_watch_resumes_only_unfinished_pages_after_disconnect(tmp_path, monkeypa
     from pypdf import PdfWriter
 
     import reMarkableSync as entry
-    from src.ai.base_provider import AIRateLimitError
-    from src.backup import InMemoryCredentialStore, ReMarkableBackup
-    from src.backup.connection import ReMarkableConnection
-    from src.commands.pending_watch import PendingWatch
-    from src.commands.pipeline import run_pipeline
+    from remarkablesync.ai.base_provider import AIRateLimitError
+    from remarkablesync.backup import InMemoryCredentialStore, ReMarkableBackup
+    from remarkablesync.backup.connection import ReMarkableConnection
+    from remarkablesync.commands.pending_watch import PendingWatch
+    from remarkablesync.commands.pipeline import run_pipeline
     from tests.mock_connection import MockConnection
 
     tablet = tmp_path / "tablet"
@@ -151,7 +151,7 @@ def test_watch_resumes_only_unfinished_pages_after_disconnect(tmp_path, monkeypa
 
     provider = MagicMock()
     provider.transcribe_handwriting.side_effect = transcribe
-    monkeypatch.setattr("src.commands.pipeline.ReMarkableBackup", create_backup)
+    monkeypatch.setattr("remarkablesync.commands.pipeline.ReMarkableBackup", create_backup)
     config = {
         "backup_dir": str(backup_dir),
         "output_dir": str(output_dir),
@@ -162,13 +162,14 @@ def test_watch_resumes_only_unfinished_pages_after_disconnect(tmp_path, monkeypa
         "embed_images": False,
     }
     monkeypatch.setattr(entry, "print_header", lambda: None)
-    monkeypatch.setattr("src.config.load_config", lambda: config)
-    monkeypatch.setattr("src.keyring_store.get_secret", lambda key: "")
+    monkeypatch.setattr("remarkablesync.config.load_config", lambda: config)
+    monkeypatch.setattr("remarkablesync.keyring_store.get_secret", lambda key: "")
     monkeypatch.setattr(
-        "src.commands.watch_command.run_watch_command", lambda **kwargs: kwargs["run_once"]()
+        "remarkablesync.commands.watch_command.run_watch_command",
+        lambda **kwargs: kwargs["run_once"](),
     )
-    monkeypatch.setattr("src.hybrid_converter.convert_v6_file_with_rmc", render)
-    monkeypatch.setattr("src.ai.get_provider", lambda *args, **kwargs: provider)
+    monkeypatch.setattr("remarkablesync.hybrid_converter.convert_v6_file_with_rmc", render)
+    monkeypatch.setattr("remarkablesync.ai.get_provider", lambda *args, **kwargs: provider)
 
     def cycle():
         result = CliRunner().invoke(entry.cli, ["watch", "--foreground"])
@@ -240,11 +241,11 @@ def test_watch_resumes_only_unfinished_pages_after_disconnect(tmp_path, monkeypa
 
 @pytest.mark.parametrize("force_flag", ["force_convert", "force_export"])
 def test_watch_rejects_forced_reprocessing_before_backup(tmp_path, force_flag):
-    from src.commands.pipeline import run_pipeline
+    from remarkablesync.commands.pipeline import run_pipeline
 
     with (
-        patch("src.config.load_config", return_value={"pdf_dir": str(tmp_path / "pdf")}),
-        patch("src.commands.pipeline.ReMarkableBackup") as backup,
+        patch("remarkablesync.config.load_config", return_value={"pdf_dir": str(tmp_path / "pdf")}),
+        patch("remarkablesync.commands.pipeline.ReMarkableBackup") as backup,
     ):
         backup.return_value.run_backup.return_value = (True, set(), {})
         with pytest.raises(
@@ -262,7 +263,7 @@ class TestRunPipeline:
 
     def _run(self, tmp_path, **kwargs):
         """Helper to invoke run_pipeline with defaults."""
-        from src.commands.pipeline import run_pipeline
+        from remarkablesync.commands.pipeline import run_pipeline
 
         defaults = {
             "backup_dir": tmp_path / "backup",
@@ -281,10 +282,12 @@ class TestRunPipeline:
 
     def test_conversion_failure_stops_before_ai_and_markdown(self, tmp_path, capsys):
         with (
-            patch("src.config.load_config", return_value={"pdf_dir": str(tmp_path / "pdf")}),
-            patch("src.commands.pipeline.run_conversion", return_value=(False, {}, [])),
-            patch("src.ai.get_provider") as provider,
-            patch("src.pdf_md_converter.MarkdownExporter") as exporter,
+            patch(
+                "remarkablesync.config.load_config", return_value={"pdf_dir": str(tmp_path / "pdf")}
+            ),
+            patch("remarkablesync.commands.pipeline.run_conversion", return_value=(False, {}, [])),
+            patch("remarkablesync.ai.get_provider") as provider,
+            patch("remarkablesync.pdf_md_converter.MarkdownExporter") as exporter,
         ):
             assert self._run(tmp_path, skip_convert=False) == 1
         provider.assert_not_called()
@@ -295,15 +298,17 @@ class TestRunPipeline:
         provider = MagicMock()
         provider.is_available.return_value = False
         with (
-            patch("src.config.load_config", return_value={"pdf_dir": str(tmp_path / "pdf")}),
-            patch("src.ai.get_provider", return_value=provider),
+            patch(
+                "remarkablesync.config.load_config", return_value={"pdf_dir": str(tmp_path / "pdf")}
+            ),
+            patch("remarkablesync.ai.get_provider", return_value=provider),
         ):
             assert self._run(tmp_path, use_ai_ocr=True, ai_provider="github") == 1
 
-    @patch("src.config.load_config")
-    @patch("src.hybrid_converter.find_notebooks", return_value=[])
+    @patch("remarkablesync.config.load_config")
+    @patch("remarkablesync.hybrid_converter.find_notebooks", return_value=[])
     @patch(
-        "src.hybrid_converter.organize_notebooks_by_structure",
+        "remarkablesync.hybrid_converter.organize_notebooks_by_structure",
         return_value={"documents_to_convert": []},
     )
     def test_no_notebooks_returns_zero(self, mock_org, mock_find, mock_config, tmp_path):
@@ -312,14 +317,14 @@ class TestRunPipeline:
         result = self._run(tmp_path)
         assert result == 0
 
-    @patch("src.config.load_config")
+    @patch("remarkablesync.config.load_config")
     def test_missing_pdf_dir_returns_error(self, mock_config, tmp_path):
         mock_config.return_value = {"pdf_dir": "", "folders": []}
         result = self._run(tmp_path)
         assert result == 1
 
-    @patch("src.config.load_config")
-    @patch("src.commands.pipeline.ReMarkableBackup")
+    @patch("remarkablesync.config.load_config")
+    @patch("remarkablesync.commands.pipeline.ReMarkableBackup")
     def test_backup_failure_returns_error(self, mock_backup_cls, mock_config, tmp_path):
         mock_config.return_value = {"pdf_dir": str(tmp_path / "pdf"), "folders": []}
         (tmp_path / "pdf").mkdir()
@@ -331,12 +336,12 @@ class TestRunPipeline:
         result = self._run(tmp_path, skip_backup=False)
         assert result == 1
 
-    @patch("src.config.load_config")
-    @patch("src.commands.pipeline.ReMarkableBackup")
-    @patch("src.commands.pipeline.run_conversion")
-    @patch("src.hybrid_converter.find_notebooks", return_value=[])
+    @patch("remarkablesync.config.load_config")
+    @patch("remarkablesync.commands.pipeline.ReMarkableBackup")
+    @patch("remarkablesync.commands.pipeline.run_conversion")
+    @patch("remarkablesync.hybrid_converter.find_notebooks", return_value=[])
     @patch(
-        "src.hybrid_converter.organize_notebooks_by_structure",
+        "remarkablesync.hybrid_converter.organize_notebooks_by_structure",
         return_value={"documents_to_convert": []},
     )
     def test_successful_backup_proceeds(
@@ -354,10 +359,10 @@ class TestRunPipeline:
         result = self._run(tmp_path, skip_backup=False, skip_convert=False)
         assert result == 0
 
-    @patch("src.config.load_config")
-    @patch("src.hybrid_converter.find_notebooks")
-    @patch("src.hybrid_converter.organize_notebooks_by_structure")
-    @patch("src.pdf_md_converter.MarkdownExporter")
+    @patch("remarkablesync.config.load_config")
+    @patch("remarkablesync.hybrid_converter.find_notebooks")
+    @patch("remarkablesync.hybrid_converter.organize_notebooks_by_structure")
+    @patch("remarkablesync.pdf_md_converter.MarkdownExporter")
     def test_export_called_with_notebooks(
         self, mock_exporter_cls, mock_org, mock_find, mock_config, tmp_path
     ):
@@ -377,10 +382,10 @@ class TestRunPipeline:
         assert result == 0
         mock_exporter.export_all.assert_called_once()
 
-    @patch("src.config.load_config")
-    @patch("src.hybrid_converter.find_notebooks")
-    @patch("src.hybrid_converter.organize_notebooks_by_structure")
-    @patch("src.pdf_md_converter.MarkdownExporter")
+    @patch("remarkablesync.config.load_config")
+    @patch("remarkablesync.hybrid_converter.find_notebooks")
+    @patch("remarkablesync.hybrid_converter.organize_notebooks_by_structure")
+    @patch("remarkablesync.pdf_md_converter.MarkdownExporter")
     def test_folder_filter_applied(
         self, mock_exporter_cls, mock_org, mock_find, mock_config, tmp_path
     ):
@@ -414,10 +419,10 @@ class TestRunPipeline:
         assert len(exported_notebooks) == 1
         assert exported_notebooks[0]["name"] == "Work Note"
 
-    @patch("src.config.load_config")
-    @patch("src.hybrid_converter.find_notebooks")
-    @patch("src.hybrid_converter.organize_notebooks_by_structure")
-    @patch("src.pdf_md_converter.MarkdownExporter")
+    @patch("remarkablesync.config.load_config")
+    @patch("remarkablesync.hybrid_converter.find_notebooks")
+    @patch("remarkablesync.hybrid_converter.organize_notebooks_by_structure")
+    @patch("remarkablesync.pdf_md_converter.MarkdownExporter")
     def test_notebook_filter_by_name(
         self, mock_exporter_cls, mock_org, mock_find, mock_config, tmp_path
     ):
@@ -439,9 +444,9 @@ class TestRunPipeline:
         result = self._run(tmp_path, notebook_filter="Target", force_export=True)
         assert result == 0
 
-    @patch("src.config.load_config")
-    @patch("src.hybrid_converter.find_notebooks")
-    @patch("src.hybrid_converter.organize_notebooks_by_structure")
+    @patch("remarkablesync.config.load_config")
+    @patch("remarkablesync.hybrid_converter.find_notebooks")
+    @patch("remarkablesync.hybrid_converter.organize_notebooks_by_structure")
     def test_notebook_filter_not_found_returns_error(
         self, mock_org, mock_find, mock_config, tmp_path
     ):
@@ -474,17 +479,21 @@ class TestRunPipeline:
     ],
 )
 def test_watch_cycle_recovers_invalid_pending_state(tmp_path, monkeypatch, capsys, contents):
-    from src.commands.pipeline import run_pipeline
+    from remarkablesync.commands.pipeline import run_pipeline
 
     backup = tmp_path / "backup"
     backup.mkdir()
     journal = backup / "pending.json"
     journal.write_text(contents, encoding="utf-8")
 
-    monkeypatch.setattr("src.config.load_config", lambda: {"pdf_dir": str(tmp_path / "pdf")})
+    monkeypatch.setattr(
+        "remarkablesync.config.load_config", lambda: {"pdf_dir": str(tmp_path / "pdf")}
+    )
     backup_tool = MagicMock()
     backup_tool.run_backup.return_value = (True, set(), {})
-    monkeypatch.setattr("src.commands.pipeline.ReMarkableBackup", lambda *a, **kw: backup_tool)
+    monkeypatch.setattr(
+        "remarkablesync.commands.pipeline.ReMarkableBackup", lambda *a, **kw: backup_tool
+    )
 
     assert run_pipeline(backup, tmp_path / "markdown", watch=True) == 0
     backup_tool.run_backup.assert_called_once()
@@ -494,8 +503,8 @@ def test_watch_cycle_recovers_invalid_pending_state(tmp_path, monkeypatch, capsy
 
 
 def test_watch_keeps_pending_work_when_inventory_scan_fails(tmp_path, monkeypatch):
-    from src.commands.pending_watch import PendingWatch
-    from src.commands.pipeline import run_pipeline
+    from remarkablesync.commands.pending_watch import PendingWatch
+    from remarkablesync.commands.pipeline import run_pipeline
 
     backup = tmp_path / "backup"
     notebooks_dir = backup / "Notebooks"
@@ -515,7 +524,9 @@ def test_watch_keeps_pending_work_when_inventory_scan_fails(tmp_path, monkeypatc
         return original_iterdir(path)
 
     monkeypatch.setattr(Path, "iterdir", iterdir)
-    monkeypatch.setattr("src.config.load_config", lambda: {"pdf_dir": str(tmp_path / "pdf")})
+    monkeypatch.setattr(
+        "remarkablesync.config.load_config", lambda: {"pdf_dir": str(tmp_path / "pdf")}
+    )
 
     result = run_pipeline(backup, tmp_path / "markdown", skip_backup=True, watch=True)
 
@@ -524,7 +535,7 @@ def test_watch_keeps_pending_work_when_inventory_scan_fails(tmp_path, monkeypatc
 
 
 def test_watch_drops_pending_work_for_excluded_notebooks(tmp_path, monkeypatch):
-    from src.commands.pipeline import run_pipeline
+    from remarkablesync.commands.pipeline import run_pipeline
 
     backup = tmp_path / "backup"
     backup.mkdir()
@@ -541,11 +552,12 @@ def test_watch_drops_pending_work_for_excluded_notebooks(tmp_path, monkeypatch):
         encoding="utf-8",
     )
     monkeypatch.setattr(
-        "src.config.load_config", lambda: {"pdf_dir": str(tmp_path / "pdf"), "folders": ["Keep"]}
+        "remarkablesync.config.load_config",
+        lambda: {"pdf_dir": str(tmp_path / "pdf"), "folders": ["Keep"]},
     )
-    monkeypatch.setattr("src.hybrid_converter.find_notebooks", lambda root: [])
+    monkeypatch.setattr("remarkablesync.hybrid_converter.find_notebooks", lambda root: [])
     monkeypatch.setattr(
-        "src.hybrid_converter.organize_notebooks_by_structure",
+        "remarkablesync.hybrid_converter.organize_notebooks_by_structure",
         lambda items, root: {
             "documents_to_convert": [
                 {"uuid": uuid, "folder_path": "Excluded"}
@@ -554,8 +566,8 @@ def test_watch_drops_pending_work_for_excluded_notebooks(tmp_path, monkeypatch):
         },
     )
     with (
-        patch("src.commands.pipeline.run_conversion") as convert,
-        patch("src.ai.get_provider") as provider,
+        patch("remarkablesync.commands.pipeline.run_conversion") as convert,
+        patch("remarkablesync.ai.get_provider") as provider,
     ):
         assert run_pipeline(backup, tmp_path / "markdown", skip_backup=True, watch=True) == 0
 

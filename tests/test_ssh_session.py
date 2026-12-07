@@ -12,8 +12,8 @@ from unittest.mock import MagicMock, call, patch
 import paramiko
 import pytest
 
-from src.backup.ssh_session import SSHSession
-from src.backup.tablet_filesystem import TabletFilesystem
+from remarkablesync.backup.ssh_session import SSHSession
+from remarkablesync.backup.tablet_filesystem import TabletFilesystem
 
 
 class TestSSHSession:
@@ -151,7 +151,7 @@ class TestSSHSession:
         channel.recv.side_effect = slow_read
         idle_timeout = 0.25
 
-        with patch("src.backup.ssh_session._COMMAND_IDLE_TIMEOUT", idle_timeout):
+        with patch("remarkablesync.backup.ssh_session._COMMAND_IDLE_TIMEOUT", idle_timeout):
             started = time.monotonic()
             assert session.execute("find /") == ("abcde", "", 0)
             assert time.monotonic() - started > idle_timeout
@@ -181,7 +181,7 @@ class TestSSHSession:
         client.exec_command.side_effect = exec_command
         client.close.side_effect = release.set
 
-        with patch("src.backup.ssh_session._COMMAND_IDLE_TIMEOUT", 0.05):
+        with patch("remarkablesync.backup.ssh_session._COMMAND_IDLE_TIMEOUT", 0.05):
             with pytest.raises(TimeoutError, match="SSH command timed out"):
                 session.execute("find /")
 

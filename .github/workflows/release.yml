@@ -54,7 +54,7 @@ jobs:
       - name: Get current version
         id: get_version
         run: |
-          CURRENT_VERSION=$(grep -oP '__version__\s*=\s*"\K[0-9]+\.[0-9]+\.[0-9]+' src/__version__.py)
+          CURRENT_VERSION=$(grep -oP '__version__\s*=\s*"\K[0-9]+\.[0-9]+\.[0-9]+' remarkablesync/__version__.py)
           echo "current_version=$CURRENT_VERSION" >> $GITHUB_OUTPUT
           echo "Current version: $CURRENT_VERSION"
 
@@ -83,10 +83,10 @@ jobs:
           echo "new_version=$NEW_VERSION" >> $GITHUB_OUTPUT
           echo "New version: $NEW_VERSION"
 
-      - name: Update version in src/__version__.py
+      - name: Update version in remarkablesync/__version__.py
         run: |
-          sed -i 's/__version__\s*=\s*"[0-9]\+\.[0-9]\+\.[0-9]\+"/__version__ = "${{ steps.calc_version.outputs.new_version }}"/' src/__version__.py
-          echo "Updated src/__version__.py with version ${{ steps.calc_version.outputs.new_version }}"
+          sed -i 's/__version__\s*=\s*"[0-9]\+\.[0-9]\+\.[0-9]\+"/__version__ = "${{ steps.calc_version.outputs.new_version }}"/' remarkablesync/__version__.py
+          echo "Updated remarkablesync/__version__.py with version ${{ steps.calc_version.outputs.new_version }}"
 
       - name: Configure Git
         run: |
@@ -108,7 +108,7 @@ jobs:
           fi
 
           tested_commit=$(git rev-parse HEAD)
-          git add src/__version__.py
+          git add remarkablesync/__version__.py
           git commit -m "Bump version to ${{ steps.calc_version.outputs.new_version }}"
           git tag -a "$tag" -m "Release $tag"
           # Require main to still be the tested commit, including during the retry.

@@ -1,3 +1,51 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "remarkablesync"
+description = "Back up reMarkable tablets and export notebooks to PDF and Markdown"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{name = "Jeff Steinbok"}]
+keywords = ["remarkable", "tablet", "backup", "pdf", "markdown", "converter"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: End Users/Desktop",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Utilities",
+]
+dynamic = ["version", "dependencies"]
+
+[project.urls]
+Homepage = "https://github.com/JeffSteinbok/reMarkableSync"
+Issues = "https://github.com/JeffSteinbok/reMarkableSync/issues"
+Changelog = "https://github.com/JeffSteinbok/reMarkableSync/releases"
+
+[project.scripts]
+reMarkableSync = "reMarkableSync:main"
+
+[tool.setuptools]
+py-modules = ["reMarkableSync"]
+include-package-data = false
+
+[tool.setuptools.packages.find]
+include = ["remarkablesync", "remarkablesync.*"]
+namespaces = false
+
+[tool.setuptools.package-data]
+remarkablesync = ["logo.png"]
+
+[tool.setuptools.dynamic]
+version = {attr = "remarkablesync.__version__.__version__"}
+dependencies = {file = ["requirements.txt"]}
+
 [tool.black]
 line-length = 100
 target-version = ['py311', 'py312', 'py313']
@@ -62,7 +110,7 @@ disallow_untyped_defs = false
 ignore_missing_imports = true
 
 [tool.coverage.run]
-source = ["src"]
+source = ["remarkablesync"]
 omit = [
     "*/tests/*",
     "*/__pycache__/*",

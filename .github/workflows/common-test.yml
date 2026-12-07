@@ -46,11 +46,11 @@ jobs:
       - name: Run mypy type check
         if: inputs.os == 'ubuntu-latest' && inputs.python-version == '3.11'
         continue-on-error: true
-        run: mypy src
+        run: mypy remarkablesync
 
       - name: Run pytest
         run: |
-          pytest tests/ -v --cov=src --cov-report=xml --cov-report=term --cov-fail-under=55
+          pytest tests/ -v --cov=remarkablesync --cov-report=xml --cov-report=term --cov-fail-under=55
 
       - name: Upload coverage to Codecov
         if: inputs.os == 'windows-latest' && inputs.python-version == '3.11'

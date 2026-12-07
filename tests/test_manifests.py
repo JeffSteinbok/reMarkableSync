@@ -2,7 +2,7 @@
 
 import pytest
 
-from src.utils import BackupManifest, write_manifest
+from remarkablesync.utils import BackupManifest, write_manifest
 
 
 def test_manifest_writer_rejects_arbitrary_file_paths(tmp_path):
