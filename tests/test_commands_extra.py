@@ -31,7 +31,10 @@ def test_cli_passes_force_to_backup(args, backup_module, monkeypatch, tmp_path):
 
     monkeypatch.setattr(entry, "print_header", lambda: None)
     monkeypatch.setattr(entry, "check_config_compatibility", lambda: True)
-    monkeypatch.setattr("src.config.load_config", lambda: {"pdf_dir": str(tmp_path / "pdf")})
+    monkeypatch.setattr(
+        "src.config.load_config",
+        lambda: {"pdf_dir": str(tmp_path / "pdf"), "output_dir": str(tmp_path)},
+    )
     with patch(f"{backup_module}.ReMarkableBackup") as backup:
         backup.return_value.run_backup.return_value = (False, set(), {})
         result = CliRunner().invoke(entry.cli, [*args, "-d", str(tmp_path / "backup")])
@@ -44,12 +47,14 @@ def test_cli_passes_force_to_backup(args, backup_module, monkeypatch, tmp_path):
     ("args", "enabled"),
     [([], True), (["--ai-ocr"], True), (["--use-ai-ocr"], True), (["--no-ai-ocr"], False)],
 )
-def test_md_ai_ocr_cli_toggle(args, enabled, monkeypatch):
+def test_md_ai_ocr_cli_toggle(args, enabled, monkeypatch, tmp_path):
     import reMarkableSync as entry
 
     monkeypatch.setattr(entry, "print_header", lambda: None)
     monkeypatch.setattr(entry, "check_config_compatibility", lambda: True)
-    monkeypatch.setattr("src.config.load_config", lambda: {"ai_provider": "github"})
+    monkeypatch.setattr(
+        "src.config.load_config", lambda: {"ai_provider": "github", "output_dir": str(tmp_path)}
+    )
     with (
         patch("src.commands.pipeline.run_pipeline", return_value=0) as pipeline,
         patch("src.keyring_store.get_secret", return_value="test-key") as get_secret,
@@ -59,6 +64,118 @@ def test_md_ai_ocr_cli_toggle(args, enabled, monkeypatch):
     assert result.exit_code == 0, result.output
     assert pipeline.call_args.kwargs["use_ai_ocr"] is enabled
     assert get_secret.called is enabled
+
+
+@pytest.mark.parametrize("command", ["backup", "sync"])
+@pytest.mark.parametrize(
+    ("mode", "flags", "wifi", "cloud", "wifi_host"),
+    [
+        ("wifi", [], True, False, "saved-tablet"),
+        ("cloud", [], False, True, "saved-tablet"),
+        ("cloud", ["--wifi", "--wifi-host", ""], True, False, ""),
+        ("wifi", ["--cloud"], False, True, "saved-tablet"),
+        ("cloud", ["--host", "usb-tablet"], False, False, "saved-tablet"),
+    ],
+)
+def test_backup_cli_config_defaults(
+    command, mode, flags, wifi, cloud, wifi_host, monkeypatch, tmp_path
+):
+    import reMarkableSync as entry
+    from src.config import MIN_CONFIG_VERSION
+
+    monkeypatch.setattr(entry, "print_header", lambda: None)
+    config_path = _write_config(
+        tmp_path,
+        config_version=MIN_CONFIG_VERSION,
+        connection_mode=mode,
+        wifi_host="saved-tablet",
+        pre_sync_command="echo pre",
+        post_sync_command="echo post",
+    )
+    monkeypatch.setattr("src.config.get_config_path", lambda: config_path)
+    args = [command, *flags]
+    expected_dir = tmp_path / "backup"
+    if flags:
+        expected_dir = tmp_path / "explicit"
+        args.extend(["-d", str(expected_dir)])
+
+    with patch(f"src.commands.{command}_command.ReMarkableBackup") as backup:
+        backup.return_value.run_backup.return_value = (True, set(), {})
+        result = CliRunner().invoke(entry.cli, args)
+
+    assert result.exit_code == 0, result.output
+    assert backup.call_args.args == (expected_dir,)
+    assert backup.call_args.kwargs["host"] == (
+        "usb-tablet" if "--host" in flags else entry.USB_HOST
+    )
+    assert backup.call_args.kwargs["use_wifi"] is wifi
+    assert backup.call_args.kwargs["use_cloud"] is cloud
+    assert backup.call_args.kwargs["wifi_host"] == wifi_host
+    assert backup.call_args.kwargs["pre_sync_command"] == "echo pre"
+    assert backup.call_args.kwargs["post_sync_command"] == "echo post"
+
+
+@pytest.mark.parametrize("command", ["sync", "md"])
+def test_cli_distinguishes_missing_and_outdated_config(command, monkeypatch, tmp_path):
+    import reMarkableSync as entry
+
+    monkeypatch.setattr(entry, "print_header", lambda: None)
+    config_path = tmp_path / "config.json"
+    monkeypatch.setattr("src.config.get_config_path", lambda: config_path)
+
+    result = CliRunner().invoke(entry.cli, [command])
+    assert result.exit_code == 1
+    assert "No configuration found" in result.output
+    assert "reMarkableSync config" in result.output
+
+    _write_config(tmp_path, config_version="0.0.0")
+    result = CliRunner().invoke(entry.cli, [command])
+    assert result.exit_code == 1
+    assert "Your configuration (v0.0.0) is outdated" in result.output
+    assert "reMarkableSync config" in result.output
+
+
+def test_md_requires_output_directory_but_accepts_explicit_dot(monkeypatch, tmp_path):
+    import reMarkableSync as entry
+    from src.config import MIN_CONFIG_VERSION
+
+    monkeypatch.setattr(entry, "print_header", lambda: None)
+    config_path = _write_config(tmp_path, config_version=MIN_CONFIG_VERSION)
+    monkeypatch.setattr("src.config.get_config_path", lambda: config_path)
+
+    with patch("src.commands.pipeline.run_pipeline", return_value=0) as pipeline:
+        result = CliRunner().invoke(entry.cli, ["md", "--no-ai-ocr"])
+        assert result.exit_code == 1
+        assert "No output directory specified" in result.output
+        assert "reMarkableSync config" in result.output
+        pipeline.assert_not_called()
+
+        result = CliRunner().invoke(entry.cli, ["md", "--no-ai-ocr", "-V", "."])
+        assert result.exit_code == 0, result.output
+        assert pipeline.call_args.kwargs["output_dir"] == Path(".")
+
+
+def test_pdf_cli_prefers_saved_paths_over_local_default(monkeypatch, tmp_path):
+    import reMarkableSync as entry
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(entry, "print_header", lambda: None)
+    config_path = _write_config(tmp_path)
+    monkeypatch.setattr("src.config.get_config_path", lambda: config_path)
+    Path("remarkable_backup").mkdir()
+
+    with patch(
+        "src.commands.convert_command.run_conversion", return_value=(True, {}, [])
+    ) as convert:
+        result = CliRunner().invoke(entry.cli, ["pdf"])
+        assert result.exit_code == 0, result.output
+        assert convert.call_args.kwargs["backup_dir"] == tmp_path / "backup"
+        assert convert.call_args.kwargs["output_dir"] == tmp_path / "pdf"
+
+        result = CliRunner().invoke(entry.cli, ["pdf", "-d", "remarkable_backup", "-o", "explicit"])
+        assert result.exit_code == 0, result.output
+        assert convert.call_args.kwargs["backup_dir"] == Path("remarkable_backup")
+        assert convert.call_args.kwargs["output_dir"] == Path("explicit")
 
 
 # ---------------------------------------------------------------------------
@@ -272,23 +389,23 @@ class TestRunConvertCommand:
         assert result == 1
 
     @patch("src.commands.convert_command.run_conversion")
-    def test_uses_existing_configured_backup_dir_when_cli_default_missing(
+    def test_uses_configured_backup_dir_when_cli_option_omitted(
         self, mock_convert, tmp_path, monkeypatch
     ):
         from src.commands.convert_command import run_convert_command
 
-        # Change to tmp_path so ./remarkable_backup doesn't exist
         monkeypatch.chdir(tmp_path)
 
         mock_convert.return_value = (True, {}, [])
         configured_backup = tmp_path / "configured_backup"
         configured_backup.mkdir(parents=True)
+        (tmp_path / "remarkable_backup").mkdir()
         output_dir = tmp_path / "pdf"
         output_dir.mkdir(parents=True)
 
         with patch("src.config.load_config", return_value={"backup_dir": str(configured_backup)}):
             result = run_convert_command(
-                backup_dir=Path("./remarkable_backup"),
+                backup_dir=None,
                 output_dir=output_dir,
                 log_level="WRN",
                 force_all=False,
@@ -300,12 +417,11 @@ class TestRunConvertCommand:
         assert mock_convert.call_args.kwargs["backup_dir"] == configured_backup
 
     @patch("src.commands.convert_command.run_conversion")
-    def test_creates_configured_backup_dir_when_cli_default_missing(
+    def test_creates_configured_backup_dir_when_cli_option_omitted(
         self, mock_convert, tmp_path, monkeypatch
     ):
         from src.commands.convert_command import run_convert_command
 
-        # Change to tmp_path so ./remarkable_backup doesn't exist
         monkeypatch.chdir(tmp_path)
 
         mock_convert.return_value = (True, {}, [])
@@ -315,7 +431,7 @@ class TestRunConvertCommand:
 
         with patch("src.config.load_config", return_value={"backup_dir": str(configured_backup)}):
             result = run_convert_command(
-                backup_dir=Path("./remarkable_backup"),
+                backup_dir=None,
                 output_dir=output_dir,
                 log_level="WRN",
                 force_all=False,
@@ -329,7 +445,7 @@ class TestRunConvertCommand:
         assert mock_convert.call_args.kwargs["backup_dir"] == configured_backup
 
     @patch("src.commands.convert_command.run_conversion")
-    def test_absolute_default_backup_dir_still_falls_back_to_config(
+    def test_explicit_default_backup_dir_does_not_fall_back_to_config(
         self, mock_convert, tmp_path, monkeypatch
     ):
         from src.commands.convert_command import run_convert_command
@@ -351,8 +467,8 @@ class TestRunConvertCommand:
                 notebook=None,
             )
 
-        assert result == 0
-        assert mock_convert.call_args.kwargs["backup_dir"] == configured_backup
+        assert result == 1
+        mock_convert.assert_not_called()
 
     @patch("src.commands.convert_command.run_conversion")
     def test_explicit_missing_backup_dir_does_not_fallback_to_config(self, mock_convert, tmp_path):
