@@ -9,7 +9,7 @@ pytest-asyncio>=1.5.0
 ruff==0.17.6
 black==26.12.0
 isort==9.0.2
-mypy>=1.5.0
+mypy>=2.4.1
 
 # Type stubs
 types-paramiko>=3.3.0
