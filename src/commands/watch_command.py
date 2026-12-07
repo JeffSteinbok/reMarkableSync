@@ -7,6 +7,7 @@ picker, run-at-startup toggle, folder shortcuts, Quit).
 
 import logging
 import os
+import plistlib
 import subprocess
 import sys
 import threading
@@ -154,6 +155,21 @@ def _build_watch_launch_args() -> list[str]:
     if script.suffix.lower() == ".py":
         return [executable, str(script), "watch", "--foreground"]
 
+    if sys.platform == "darwin":
+        # Homebrew links the formula's libexec launcher into the prefix's bin directory.
+        if len(script.parents) >= 6:
+            cellar, formula, _, libexec, bin_dir, name = script.parts[-6:]
+            if (cellar, formula, libexec, bin_dir, name) == (
+                "Cellar",
+                "remarkablesync",
+                "libexec",
+                "bin",
+                _CLI_MODULE,
+            ):
+                launcher = script.parents[5] / "bin" / _CLI_MODULE
+                if launcher.is_file() and os.access(launcher, os.X_OK):
+                    return [str(launcher), "watch", "--foreground"]
+
     return [executable, "-m", _CLI_MODULE, "watch", "--foreground"]
 
 
@@ -187,8 +203,6 @@ def _is_startup_enabled() -> bool:
 
 def _set_startup_enabled(enabled: bool) -> bool:
     """Enable or disable run-at-startup. Returns True on success."""
-    cmd_line = _get_watch_command_line()
-
     if sys.platform == "win32":
         try:
             import winreg
@@ -198,7 +212,9 @@ def _set_startup_enabled(enabled: bool) -> bool:
             )
             try:
                 if enabled:
-                    winreg.SetValueEx(key, _STARTUP_REG_NAME, 0, winreg.REG_SZ, cmd_line)
+                    winreg.SetValueEx(
+                        key, _STARTUP_REG_NAME, 0, winreg.REG_SZ, _get_watch_command_line()
+                    )
                 else:
                     try:
                         winreg.DeleteValue(key, _STARTUP_REG_NAME)
@@ -214,26 +230,14 @@ def _set_startup_enabled(enabled: bool) -> bool:
     elif sys.platform == "darwin":
         plist = Path.home() / "Library/LaunchAgents/com.remarkablesync.watch.plist"
         if enabled:
+            config = {
+                "Label": "com.remarkablesync.watch",
+                "ProgramArguments": _build_watch_launch_args(),
+                "RunAtLoad": True,
+            }
             plist.parent.mkdir(parents=True, exist_ok=True)
-            plist.write_text(
-                f"""<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN"
-  "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-  <key>Label</key><string>com.remarkablesync.watch</string>
-  <key>ProgramArguments</key>
-  <array>
-    <string>{sys.executable}</string>
-    <string>{Path(sys.argv[0]).resolve()}</string>
-    <string>watch</string>
-  </array>
-  <key>RunAtLoad</key><true/>
-</dict>
-</plist>
-""",
-                encoding="utf-8",
-            )
+            with plist.open("wb") as stream:
+                plistlib.dump(config, stream)
             return True
         else:
             plist.unlink(missing_ok=True)
@@ -247,7 +251,7 @@ def _set_startup_enabled(enabled: bool) -> bool:
                 f"""[Desktop Entry]
 Type=Application
 Name=reMarkableSync Watch
-Exec={cmd_line}
+Exec={_get_watch_command_line()}
 Hidden=false
 NoDisplay=false
 X-GNOME-Autostart-enabled=true
