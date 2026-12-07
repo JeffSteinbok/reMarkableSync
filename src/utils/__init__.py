@@ -2,11 +2,24 @@
 
 import logging as _logging
 import subprocess as _subprocess
+from enum import Enum
 from pathlib import Path
 from typing import Iterable
 
 _ILLEGAL_FS_CHARS = set('\\/:*?"<>|\x00')
-UPDATED_NOTEBOOKS_MANIFEST = "updated_notebooks.txt"
+
+
+class BackupManifest(Enum):
+    """Manifest filenames shared by backup and its downstream stages."""
+
+    UPDATED_NOTEBOOKS = "updated_notebooks.txt"
+    UPDATED_PDF_PAGES = "updated_pdf_pages.txt"
+    UPDATED_PDFS = "updated_pdfs.txt"
+    UPDATED_MD = "updated_md.txt"
+
+    def path(self, backup_dir: Path) -> Path:
+        """Keep each manifest directly inside the backup that owns it."""
+        return backup_dir / self.value
 
 
 def sanitize_name(name: str) -> str:
@@ -20,19 +33,23 @@ def sanitize_name(name: str) -> str:
     return "".join("-" if c in _ILLEGAL_FS_CHARS else c for c in name).strip()
 
 
-def write_manifest(path: Path, items: Iterable, label: str) -> None:
-    """Write *items* one-per-line to *path* and log a debug entry.
+def write_manifest(backup_dir: Path, manifest: BackupManifest, items: Iterable) -> None:
+    """Write *items* one-per-line to a manifest inside *backup_dir*.
 
     Used by each pipeline stage to emit a diagnostic manifest of what it
     produced during the run.  Files are always overwritten.
     """
+    if not isinstance(manifest, BackupManifest):
+        raise TypeError("manifest must be a BackupManifest")
+
+    path = manifest.path(backup_dir)
     lines = [str(i) for i in items]
     try:
-        path.parent.mkdir(parents=True, exist_ok=True)
+        backup_dir.mkdir(parents=True, exist_ok=True)
         path.write_text("\n".join(lines), encoding="utf-8")
-        _logging.debug("Wrote %s manifest (%d entries): %s", label, len(lines), path)
+        _logging.debug("Wrote %s manifest (%d entries): %s", path.stem, len(lines), path)
     except OSError as exc:
-        _logging.warning("Could not write %s manifest: %s", label, exc)
+        _logging.warning("Could not write %s manifest: %s", path.stem, exc)
 
 
 def run_shell_command(cmd: str) -> int:
