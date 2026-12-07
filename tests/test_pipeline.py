@@ -11,6 +11,8 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from src.commands import TABLET_UNREACHABLE
+
 pytestmark = pytest.mark.usefixtures("runtime_dir")
 
 
@@ -117,6 +119,7 @@ def test_watch_resumes_only_unfinished_pages_after_disconnect(tmp_path, monkeypa
     online = MockConnection(fixture_dir=tablet)
     session = MagicMock()
     session.connect.return_value = False
+    session.tablet_unreachable = True
     offline = ReMarkableConnection(
         password="test", ssh_session=session, credential_store=InMemoryCredentialStore()
     )
@@ -184,7 +187,7 @@ def test_watch_resumes_only_unfinished_pages_after_disconnect(tmp_path, monkeypa
     pending_path = backup_dir / "pending.json"
     pending_before_offline = pending_path.read_bytes()
     connection = offline
-    assert cycle() == 0
+    assert cycle() == TABLET_UNREACHABLE
     assert run_pipeline(backup_dir, output_dir) == 1
     assert pending_path.read_bytes() == pending_before_offline
     assert transcribed == {"Done (page 1)": 1}

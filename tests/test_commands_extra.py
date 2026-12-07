@@ -10,7 +10,7 @@ import plistlib
 import sys
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import MagicMock, patch
+from unittest.mock import ANY, MagicMock, patch
 
 import pytest
 from click.testing import CliRunner
@@ -978,7 +978,7 @@ class TestRunWatchCommand:
         with (
             patch("src.commands.watch_command._WatchTray", return_value=tray_mock),
             patch("src.commands.watch_command._TrayLogHandler", return_value=handler_mock),
-            patch("src.commands.watch_command._interruptible_sleep"),
+            patch("src.commands.watch_command._interruptible_sleep") as sleep,
             patch("src.commands.watch_command.FileLock", return_value=lock_mock),
         ):
             run_watch_command(
@@ -989,5 +989,5 @@ class TestRunWatchCommand:
                 use_systray=False,
             )
 
-        # After a failure, set_status("Failure") should have been called
-        tray_mock.set_status.assert_any_call("Failure", sync_ok=False)
+        tray_mock.set_status.assert_any_call("Backoff", next_sync=ANY, sync_ok=False)
+        sleep.assert_called_with(360, tray_mock)
