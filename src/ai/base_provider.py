@@ -6,8 +6,13 @@ must subclass ``BaseAIProvider`` and implement the three abstract methods.
 
 import re
 from abc import ABC, abstractmethod
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
+from math import ceil
 from pathlib import Path
 from typing import List, Optional
+
+from requests import HTTPError
 
 
 class AIProviderError(Exception):
@@ -78,11 +83,7 @@ def get_transcription_prompt() -> str:
 def parse_retry_after(exc: Exception) -> Optional[int]:
     """Extract retry-after seconds from a rate-limit exception.
 
-    Checks for the OpenAI SDK ``RateLimitError`` type first, then
-    falls back to string matching on the message.
-
-    This is a shared utility used by multiple AI providers to handle
-    rate limiting consistently.
+    Recognizes HTTP 429 responses from requests and OpenAI SDK rate-limit errors.
 
     Args:
         exc: The exception to parse for retry information.
@@ -90,19 +91,32 @@ def parse_retry_after(exc: Exception) -> Optional[int]:
     Returns:
         Seconds to wait before retrying, or None if this isn't a rate-limit error.
     """
-    try:
-        from openai import RateLimitError
-
+    if isinstance(exc, HTTPError):
+        response = exc.response
+        if response is None or response.status_code != 429:
+            return None
+    else:
+        try:
+            from openai import RateLimitError
+        except ImportError:
+            return None
         if not isinstance(exc, RateLimitError):
             return None
-    except ImportError:
-        # No SDK — fall back to string detection
-        exc_str = str(exc)
-        if "429" not in exc_str and "RateLimit" not in exc_str:
-            return None
+        response = exc.response
 
-    exc_str = str(exc)
-    match = re.search(r"[Pp]lease wait (\d+) seconds", exc_str)
+    retry_after = response.headers.get("Retry-After", "").strip()
+    if re.fullmatch(r"[0-9]+", retry_after):
+        return int(retry_after)
+    if retry_after:
+        try:
+            retry_at = parsedate_to_datetime(retry_after)
+            if retry_at.tzinfo is None:
+                retry_at = retry_at.replace(tzinfo=timezone.utc)
+            return max(0, ceil((retry_at - datetime.now(timezone.utc)).total_seconds()))
+        except (ValueError, OverflowError):
+            pass
+
+    match = re.search(r"please wait (\d+) seconds", str(exc), re.IGNORECASE)
     if match:
         return int(match.group(1))
     # Default backoff if we can detect 429 but no explicit wait time
