@@ -174,7 +174,75 @@ def _run_wizard(current, inquirer) -> int:
         _print_status_message("Aborted. No changes saved.", success=False)
         return 0
 
-    # 2. WiFi Host (only if WiFi mode selected)
+    # 2. Password
+    from src.backup.connection import ReMarkableConnection
+    from src.backup.credential_store import create_credential_store
+
+    password = ""
+    password_saved_to_keyring = current.get("password_in_keyring", False)
+    store = None
+    save_password = False
+    cloud_missing_policy = current.get("cloud_missing_policy", "keep")
+    if connection_mode == "cloud":
+        if not _configure_cloud_auth(inquirer):
+            return 1
+        click.echo()
+        click.secho("  How should missing cloud files be handled?", bold=True)
+        click.echo("  No Connect: inactive files may vanish after 50 days.")
+        click.echo("  They may still exist on your tablet.")
+        click.echo('  "Treat as deleted" moves local copies to Cloud Archive.')
+        click.echo("  Nothing is permanently deleted.")
+        click.echo()
+        cloud_missing_policy = inquirer.select(
+            message="When a synced cloud file is missing:",
+            choices=[
+                {
+                    "name": "Keep local backup (recommended)",
+                    "value": "keep",
+                },
+                {
+                    "name": "Move local backup to Cloud Archive",
+                    "value": "archive",
+                },
+            ],
+            default=cloud_missing_policy,
+        ).execute()
+        if cloud_missing_policy is None:
+            _print_status_message("Aborted. No changes saved.", success=False)
+            return 0
+    else:
+        store = create_credential_store()
+        service = ReMarkableConnection.KEYRING_SERVICE
+        username = ReMarkableConnection.KEYRING_USERNAME
+        password = store.get_password(service, username) or ""
+        password_saved_to_keyring = bool(password)
+        if password_saved_to_keyring:
+            click.echo("  SSH password: (saved)")
+            enter_password = inquirer.confirm(
+                message="Do you want to change the SSH password?",
+                default=False,
+            ).execute()
+            password_prompt = "New SSH password:"
+        else:
+            click.echo("  SSH password: (not set)")
+            enter_password = True
+            password_prompt = "SSH password (Settings > Help > Copyright and licenses):"
+
+        if enter_password:
+            password = inquirer.secret(
+                message=password_prompt,
+                transformer=lambda _: "********" if _ else "(empty)",
+            ).execute()
+            if password is None:
+                _print_status_message("Aborted. No changes saved.", success=False)
+                return 0
+            if password:
+                save_password = inquirer.confirm(
+                    message="Save password to system keyring?",
+                    default=True,
+                ).execute()
+
+    # 3. WiFi Host (only if WiFi mode selected)
     wifi_host = current.get("wifi_host", "")
     if connection_mode == "wifi":
         # Offer to enable WiFi SSH via USB if not already enabled
@@ -195,23 +263,10 @@ def _run_wizard(current, inquirer) -> int:
             ).execute()
 
             if enable_now:
-                # Need password first to connect via USB
-                tmp_password = current.get("password", "")
-                if not tmp_password:
-                    click.echo()
-                    click.echo("  SSH password: Settings > Help > Copyright and licenses")
-                    tmp_password = inquirer.secret(
-                        message="SSH password:",
-                        transformer=lambda _: "********" if _ else "(empty)",
-                    ).execute()
-                    if not tmp_password:
-                        click.echo("  Skipped — no password provided.")
-                    else:
-                        # Save so we don't ask again below
-                        password = tmp_password
-
-                if tmp_password:
-                    wifi_host = _enable_wifi_ssh(tmp_password)
+                if not password:
+                    click.echo("  Skipped — no password provided.")
+                else:
+                    wifi_host = _enable_wifi_ssh(password)
                     if not wifi_host:
                         click.echo()
                         click.echo("  Could not enable WiFi SSH automatically.")
@@ -243,66 +298,6 @@ def _run_wizard(current, inquirer) -> int:
         if wifi_host is None:
             _print_status_message("Aborted. No changes saved.", success=False)
             return 0
-
-    # 3. Password
-    current_password = current.get("password", "")
-    cloud_missing_policy = current.get("cloud_missing_policy", "keep")
-    if connection_mode == "cloud":
-        password = ""
-        if not _configure_cloud_auth(inquirer):
-            return 1
-        click.echo()
-        click.secho("  How should missing cloud files be handled?", bold=True)
-        click.echo("  No Connect: inactive files may vanish after 50 days.")
-        click.echo("  They may still exist on your tablet.")
-        click.echo('  "Treat as deleted" moves local copies to Cloud Archive.')
-        click.echo("  Nothing is permanently deleted.")
-        click.echo()
-        cloud_missing_policy = inquirer.select(
-            message="When a synced cloud file is missing:",
-            choices=[
-                {
-                    "name": "Keep local backup (recommended)",
-                    "value": "keep",
-                },
-                {
-                    "name": "Move local backup to Cloud Archive",
-                    "value": "archive",
-                },
-            ],
-            default=cloud_missing_policy,
-        ).execute()
-        if cloud_missing_policy is None:
-            _print_status_message("Aborted. No changes saved.", success=False)
-            return 0
-    elif current_password:
-        click.echo("  SSH password: (saved)")
-        change_pw = inquirer.confirm(
-            message="Do you want to change the SSH password?",
-            default=False,
-        ).execute()
-        if change_pw:
-            password = inquirer.secret(
-                message="New SSH password:",
-                transformer=lambda _: "********" if _ else "(empty)",
-            ).execute()
-            if password is None:
-                _print_status_message("Aborted. No changes saved.", success=False)
-                return 0
-            _offer_keyring_save(password)
-        else:
-            password = current_password
-    else:
-        click.echo("  SSH password: (not set)")
-        password = inquirer.secret(
-            message="SSH password (Settings > Help > Copyright and licenses):",
-            transformer=lambda _: "********" if _ else "(empty)",
-        ).execute()
-        if password is None:
-            _print_status_message("Aborted. No changes saved.", success=False)
-            return 0
-        if password:
-            _offer_keyring_save(password)
 
     # 4. Backup directory (internal data — defaults to AppData)
     from src.config import _default_backup_dir
@@ -694,13 +689,8 @@ def _run_wizard(current, inquirer) -> int:
         print_warn("  WRN - Folder selection skipped.")
         folders = current.get("folders", [])
 
-    # Save password to keyring (not in config file)
-    password_saved_to_keyring = current.get("password_in_keyring", False)
-    if password:
-        from src.backup.credential_store import create_credential_store
-
-        store = create_credential_store(use_keyring=True)
-        if store.set_password("reMarkableSync", "reMarkable_ssh", password):
+    if store is not None and save_password:
+        if store.set_password(service, username, password):
             password_saved_to_keyring = True
         else:
             print_warn(
@@ -794,31 +784,6 @@ def _run_wizard(current, inquirer) -> int:
     click.echo()
 
     return 0
-
-
-def _offer_keyring_save(password: str) -> None:
-    """Offer to save the SSH password to the system keyring."""
-    try:
-        from src.backup.connection import KEYRING_AVAILABLE, ReMarkableConnection
-    except ImportError:
-        return
-
-    if not KEYRING_AVAILABLE:
-        return
-
-    try:
-        from InquirerPy import inquirer
-
-        save = inquirer.confirm(
-            message="Save password to system keyring?",
-            default=True,
-        ).execute()
-        if save:
-            conn = ReMarkableConnection.__new__(ReMarkableConnection)
-            conn.save_password(password)
-            click.echo("  Password saved to keyring.")
-    except Exception:
-        pass
 
 
 def _enable_wifi_ssh(password: str) -> str:
