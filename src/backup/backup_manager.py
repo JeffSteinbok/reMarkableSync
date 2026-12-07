@@ -223,7 +223,7 @@ class ReMarkableBackup:  # pylint: disable=too-many-instance-attributes
         self,
         on_updated: Optional[Callable[[Set[str], Dict[str, Optional[Set[str]]]], None]] = None,
         *,
-        force: bool = False,
+        force: bool,
     ) -> Tuple[bool, Set[str], Dict[str, Set[str]]]:  # pylint: disable=too-many-branches
         """Backup files from reMarkable tablet. Assumes connection is already open."""
         logging.info("Starting file backup...")
@@ -400,7 +400,7 @@ class ReMarkableBackup:  # pylint: disable=too-many-instance-attributes
             or (local_metadata.get("deleted") is True) != (remote_metadata.get("deleted") is True)
         )
 
-    def _do_backup_templates(self, *, force: bool = False) -> bool:
+    def _do_backup_templates(self, *, force: bool) -> bool:
         """Backup template files from reMarkable tablet. Assumes connection is already open."""
         logging.info("Starting template backup...")
 
@@ -554,6 +554,7 @@ class ReMarkableBackup:  # pylint: disable=too-many-instance-attributes
         updated_notebook_uuids: Set[str] = set()
         updated_pages: Dict[str, Set[str]] = {}
 
+        # Both stages require the resolved download policy so forwarding it cannot be skipped.
         try:
             success, updated_notebook_uuids, updated_pages = self._do_backup_files(
                 on_updated, force=force
