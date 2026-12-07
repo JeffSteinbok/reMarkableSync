@@ -24,6 +24,7 @@ from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 import paramiko
 from scp import SCPException
 
+from ..utils.notebook_metadata import is_trashed
 from .connection import ReMarkableConnection
 from .metadata import FileMetadata
 from .protocols import DEFAULT_TABLET_CONFIG, ConnectionProtocol, TabletConfig
@@ -118,12 +119,15 @@ class ReMarkableBackup:  # pylint: disable=too-many-instance-attributes
 
         return load_config()
 
-    def _resolve_allowed_uuids(self) -> Optional[Set[str]]:
+    def _resolve_allowed_uuids(
+        self, *, trashed_uuids: Optional[Set[str]] = None
+    ) -> Optional[Set[str]]:
         """Resolve which notebook UUIDs belong to the configured folder filter.
 
         Reads .metadata files from the tablet over SSH (already connected)
         to determine folder hierarchy, then returns UUIDs that belong to
         selected folders. Returns None if no filter is configured.
+        Populates trashed_uuids when supplied so local metadata can be refreshed.
         """
         config = self._get_config()
         folder_names = config.get("folders", [])
@@ -165,6 +169,9 @@ class ReMarkableBackup:  # pylint: disable=too-many-instance-attributes
                 pass
 
         # Walk parent chain to find top-level folder for each UUID
+        metadata_cache = {
+            uuid: meta for uuid, meta in metadata_cache.items() if isinstance(meta, dict)
+        }
         include_root = "(Root)" in folder_names
         real_folder_names = [f for f in folder_names if f != "(Root)"]
 
@@ -189,6 +196,10 @@ class ReMarkableBackup:  # pylint: disable=too-many-instance-attributes
 
         allowed = set()
         for uuid, meta in metadata_cache.items():
+            if is_trashed(uuid, metadata_cache):
+                if trashed_uuids is not None:
+                    trashed_uuids.add(uuid)
+                continue
             parent = meta.get("parent", "")
             # Root-level items (no parent)
             if include_root and not parent:
@@ -215,7 +226,8 @@ class ReMarkableBackup:  # pylint: disable=too-many-instance-attributes
         logging.info("Starting file backup...")
 
         try:
-            allowed_uuids = self._resolve_allowed_uuids()
+            trashed_uuids: Set[str] = set()
+            allowed_uuids = self._resolve_allowed_uuids(trashed_uuids=trashed_uuids)
 
             # Get list of remote files
             from src.utils.console import console
@@ -239,6 +251,9 @@ class ReMarkableBackup:  # pylint: disable=too-many-instance-attributes
                     # Extract UUID from path (e.g. "uuid.metadata" or "uuid/page.rm")
                     first = parts[0].split(".")[0]
                     if len(first) == 36:
+                        # Refresh trash metadata so cached notebooks stop appearing in exports.
+                        if rel == f"{first}.metadata" and first in trashed_uuids:
+                            return True
                         return first in allowed_uuids
                     return True  # Non-UUID files (e.g. version) always synced
 
