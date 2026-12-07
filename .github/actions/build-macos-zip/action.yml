@@ -1,0 +1,30 @@
+name: Build and verify macOS ZIP
+description: Build the portable macOS ZIP and exercise its launcher before upload.
+runs:
+  using: composite
+  steps:
+    - name: Build macOS executable
+      shell: bash
+      run: pyinstaller --clean release/reMarkableSync.spec
+
+    - name: Create macOS distribution package
+      shell: bash
+      run: |
+        staging_dir="$(mktemp -d)"
+        trap 'rm -rf "$staging_dir"' EXIT
+        mkdir "$staging_dir/package"
+        cp -R dist/RemarkableSync "$staging_dir/package/reMarkableSync"
+        cp README.md release/reMarkableSync.sh "$staging_dir/package/"
+        chmod +x "$staging_dir/package/reMarkableSync.sh"
+        # Preserve the symlinks in the PyInstaller one-folder bundle.
+        (cd "$staging_dir/package" && zip -qry ../reMarkableSync-macOS.zip .)
+        mv "$staging_dir/reMarkableSync-macOS.zip" .
+
+    - name: Smoke test extracted macOS launcher
+      shell: bash
+      run: |
+        smoke_dir="$(mktemp -d)"
+        trap 'rm -rf "$smoke_dir"' EXIT
+        unzip -q reMarkableSync-macOS.zip -d "$smoke_dir"
+        cd "$smoke_dir"
+        env -u PYTHONHOME -u PYTHONPATH ./reMarkableSync.sh --help
