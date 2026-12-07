@@ -17,6 +17,7 @@ from ..rm_pdf_converter import run_conversion
 from ..utils import BackupManifest, write_manifest
 from ..utils.console import print_error, print_success, print_warn
 from ..utils.logging import setup_logging
+from . import TABLET_UNREACHABLE
 from .pending_watch import PendingWatch
 
 
@@ -72,7 +73,7 @@ def run_pipeline(
         verify: Verify local backup file checksums.
 
     Returns:
-        Exit code (0 for success, 1 for failure).
+        Exit code (0 for success, 1 for failure, TABLET_UNREACHABLE when waiting in watch mode).
 
     Raises:
         ValueError: If watch is combined with forced conversion or export.
@@ -156,14 +157,14 @@ def run_pipeline(
                 and getattr(backup_tool.connection, "tablet_unreachable", False) is True
             ):
                 logging.info("Tablet is unreachable. Skipping this watch cycle.")
-                return 0
+                return TABLET_UNREACHABLE
             if not success:
                 print_error("  ERR - Backup failed.")
             else:
                 print_success(f"  OK - Backed up ({len(updated_uuids)} notebooks updated)")
                 backup_ok = True
         except Exception as exc:  # noqa: BLE001
-            logging.error("Backup error: %s", exc)
+            logging.exception("Backup error: %s", exc)
             print_error(f"  ERR - Backup failed: {exc}")
 
         if not backup_ok:
@@ -262,7 +263,7 @@ def run_pipeline(
             write_manifest(backup_dir, BackupManifest.UPDATED_PDF_PAGES, all_page_pdfs)
             write_manifest(backup_dir, BackupManifest.UPDATED_PDFS, sorted(merged_pdfs))
         except Exception as exc:  # noqa: BLE001
-            logging.error("Conversion error: %s", exc)
+            logging.exception("Conversion error: %s", exc)
             print_error(f"  ERR - PDF conversion failed: {exc}")
             return 1
     elif skip_convert:
