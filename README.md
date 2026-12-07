@@ -34,9 +34,9 @@ A comprehensive Python toolkit for backing up reMarkable tablet notebooks, conve
 
 - **USB, Wi-Fi & cloud sync** — use the tablet directly or sync without it through the cloud
 - **Incremental backup** — only downloads files that have changed (tracked by size, mtime, and MD5)
-- **PDF conversion** — v5 and v6 .rm formats with template backgrounds, folder hierarchy preserved
-- **AI handwriting recognition** — send page images to GitHub Models (GPT-4o), Claude, or Google Gemini
-- **Markdown export** — each notebook becomes a `.md` file with YAML frontmatter and embedded page images
+- **PDF conversion** — v4, v5, and v6 .rm formats with template backgrounds, folder hierarchy preserved
+- **AI handwriting recognition** — send page images to GitHub Copilot, Claude, or Google Gemini
+- **Markdown export** — one `.md` file per notebook page, with YAML frontmatter and optional embedded page images
 - **Watch mode** — automatic periodic sync with system-tray status icon and run-at-startup option
 - **Secure credential storage** — SSH password and AI tokens stored in your system keyring
 
@@ -44,7 +44,7 @@ A comprehensive Python toolkit for backing up reMarkable tablet notebooks, conve
 
 | Provider | Description | API Key |
 |----------|-------------|---------|
-| **GitHub Copilot** | Uses GPT-4o via GitHub Models. Free for Copilot subscribers. | Automatic via GitHub login |
+| **GitHub Copilot** | Uses the GitHub Copilot API with your Copilot account. | Automatic via GitHub login |
 | **Google Gemini** | Gemini 2.5 Flash/Pro models. Free tier available. | [Get API key](https://aistudio.google.com/apikey) |
 | **Claude** | Anthropic's Claude models. Requires paid API access. | [Get API key](https://console.anthropic.com/) |
 
@@ -56,11 +56,15 @@ A comprehensive Python toolkit for backing up reMarkable tablet notebooks, conve
 # macOS (Homebrew)
 brew tap jeffsteinbok/remarkablesync && brew install remarkablesync
 
-# All platforms (pip)
+# Python 3.11–3.13 (macOS, Windows, Linux)
 pip install remarkablesync
 
-# Or download a pre-built executable from the Releases page
+# Or download a macOS or Windows executable from the Releases page
 ```
+
+On Linux, install into a virtual environment with `python3 -m venv .venv`,
+activate it with `source .venv/bin/activate`, then run the pip command above.
+For saved credentials, use a system keyring available to your user session.
 
 ### 2. Run the configuration wizard
 
@@ -77,7 +81,7 @@ The wizard walks you through:
 | **Backup directory** | `<AppData>/remarkablesync/backup` (internal sync data) |
 | **PDF output** | `~/Documents/reMarkableSync/PDF` |
 | **Markdown output** | `~/Documents/reMarkableSync/Markdown` |
-| **AI provider** | GitHub Models (free with Copilot), Claude, or Google Gemini (free tier available) |
+| **AI provider** | GitHub Copilot, Claude, or Google Gemini |
 | **AI token** | Stored securely in system keyring |
 | **Folders** | Choose which tablet folders to sync (or all) |
 
@@ -90,7 +94,13 @@ The wizard walks you through:
 reMarkableSync watch
 ```
 
-This will use your configured defaults and launch a sync cycle (backup → PDF → Markdown), then keep running and re-sync every 30 minutes. Check your output directories to verify everything looks right.
+Watch uses your configured sync stages and interval. On the first run, it asks you to choose an interval if you have neither saved one nor supplied `--interval`. Check your output directories after a sync.
+
+On headless Linux systems, run watch in the foreground without a tray icon.
+
+```bash
+reMarkableSync watch --foreground --no-systray --interval 30
+```
 
 ### 4. Set it to run at startup
 
@@ -101,30 +111,22 @@ Once you're happy with the output, enable run-at-startup from the menu bar or sy
 
 ## AI Provider Setup
 
-The AI handwriting-to-text features require either a **GitHub Copilot** account (for GitHub Models) or a **Claude** (Anthropic) API key. Support for additional providers can be added as needed.
+The configuration wizard lets you select a provider and model and saves credentials in the system keyring. The required SDKs are installed with the package.
 
-Both AI provider SDKs are installed with `pip install -r requirements.txt`. The config wizard handles authentication interactively.
+| `--ai-provider` | Authentication | Default model |
+|-----------------|----------------|---------------|
+| `github` | Sign in with a GitHub account that has Copilot access. The wizard uses a device code, and the provider exchanges the GitHub token for a Copilot API token. You can also supply a Copilot-compatible token via `GITHUB_TOKEN`. | The wizard prefers `gpt-5-mini` when available. The provider defaults to `claude-sonnet-4.5` when no model is set. |
+| `claude` | Paste an [Anthropic API key](https://console.anthropic.com/settings/keys) into the wizard or set `ANTHROPIC_API_KEY`. | `claude-sonnet-4-6` |
+| `google` or `gemini` | Paste a [Google AI Studio API key](https://aistudio.google.com/apikey) into the wizard or set `GOOGLE_API_KEY`. | `gemini-2.5-flash` |
 
-### GitHub Models
-
-The wizard runs a GitHub device-code flow to authenticate. No manual token setup needed.
-
-Alternatively, set a `GITHUB_TOKEN` environment variable with a PAT that has `models:read` scope.
-
-### Claude (Anthropic)
-
-1. Go to https://console.anthropic.com/settings/keys
-2. Click **Create Key** and copy it (starts with `sk-ant-api03-...`)
-3. Paste it into the config wizard — it's saved in your system keyring
-
-Default model: `claude-sonnet-4-6`.
+When AI OCR is enabled, reMarkableSync renders notebook pages as images and sends them to the selected provider for transcription. `--no-images` only controls image embedding in the Markdown export. To keep page images local during export, disable AI OCR with `md --no-ai-ocr`.
 
 ## Usage
 
 After running `config`, most users only need `watch`. For one-off or scripted use:
 
 ```bash
-# Default: backup + PDF conversion (uses saved config)
+# Default: backup and PDF conversion, plus Markdown if OCR is configured
 reMarkableSync
 
 # Full pipeline: backup + PDF + AI OCR + Markdown
@@ -132,7 +134,7 @@ reMarkableSync md --with-backup --with-pdf
 
 # Individual steps
 reMarkableSync backup          # backup only
-reMarkableSync convert         # PDF conversion only (from existing backup)
+reMarkableSync pdf             # PDF conversion only (from existing backup)
 reMarkableSync md              # Markdown export only (from existing PDFs)
 
 # Watch mode (periodic sync)
@@ -144,51 +146,27 @@ reMarkableSync check-update
 
 ### Command Line Options
 
-All commands read defaults from the saved config. CLI flags override config values.
+Run the command's help for its current options.
 
-**Common:**
-- `-d, --backup-dir PATH` — backup directory
-- `-v, --verbose` — debug logging
-- `--version` — version info
+```bash
+reMarkableSync --help
+reMarkableSync backup --help
+reMarkableSync pdf --help
+reMarkableSync sync --help
+reMarkableSync md --help
+reMarkableSync watch --help
+```
 
-**Connection:**
-- `--host HOST` — tablet IP (default: `10.11.99.1`)
-- `--wifi` — connect over Wi-Fi
-- `--wifi-host HOST` — tablet Wi-Fi IP (auto-discovered if omitted)
-- `--cloud` — use the reMarkable Cloud API
+- **Logging** — use `-l DBG` or `--log-level DBG` after the subcommand for debug output.
+- **Connection** — `backup`, `sync`, `md`, and `watch` accept `--host`, `--wifi`, `--wifi-host`, and `--cloud`.
+- **Backup** — `backup --force` and `sync --force-backup` bypass incremental backup checks. For Markdown, use `md --with-backup --force-backup`.
+- **PDF** — `pdf --output-dir PATH` overrides the saved PDF directory. Use `--force-all` to reconvert all notebooks or `--notebook NAME` to select one by name or UUID.
+- **Markdown** — `md --vault-dir PATH` overrides the saved Markdown directory. Use `--ai-provider` and `--ai-model` to override the configured provider and model. `--tags` takes comma-separated tags and defaults to `reMarkable`.
+- **Watch** — `watch --interval N` overrides the saved interval in minutes. Use `--foreground` to stay attached to the terminal and `--no-systray` to hide the status icon.
 
-**Backup:**
-- `-p, --password` — SSH password (discouraged). Omit this option to use the system keyring or hidden password prompt.
-- `--skip-templates` — don't backup templates
-- `backup --force` or `sync --force-backup` — re-download all files in the backup
-
-**Convert:**
-- `-o, --output-dir PATH` — PDF output directory
-- `--force-all` — reconvert all notebooks
-- `--sample N` — convert first N notebooks only
-- `--notebook NAME` — convert a single notebook
-
-**Markdown (md):**
-- `-V, --vault-dir PATH` — Markdown output directory
-- `--ai-provider` — `github`, `claude`, or `google`
-- `--ai-ocr / --no-ai-ocr` — enable or disable AI handwriting recognition (enabled by default)
-- `--ai-model` — override default model
-- `--ai-api-key` — API key (prefer keyring or env vars)
-- `--tags` — comma-separated frontmatter tags (default: `remarkable`)
-- `--no-images` — skip embedding page images
-- `--with-backup` / `--with-pdf` — include earlier pipeline stages
-- `--force-backup` — re-download all files when using `--with-backup`
-- `--force-export` — re-export all notes
+Update notifications appear automatically (checked once per day).
 
 When you run reMarkableSync without a subcommand and Markdown export is enabled, `reMarkable_AI_KEY` takes precedence over the saved key. If the environment variable is unset and Google is the configured provider, reMarkableSync reads the saved Google API key from the system keyring.
-
-**Watch:**
-- `-i, --interval N` — minutes between syncs (default: 30)
-- `--systray / --no-systray` — menu bar or system tray icon (default: enabled)
-
-**Updates:**
-- `reMarkableSync check-update` — check for newer versions
-- Update notifications appear automatically (checked once per day)
 
 ## Wi-Fi Connection
 
@@ -250,10 +228,10 @@ folder: Work/Meetings
 page: 1
 remarkable_page_id: yyyyyyyy-yyyy-yyyy-yyyy-yyyyyyyyyyyy
 created: 2025-01-15
-ai_provider: GitHubModelsProvider
-ai_model: gpt-4o-mini
+ai_provider: GitHubCopilotProvider
+ai_model: gpt-5-mini
 tags:
-  - remarkable
+  - reMarkable
 ---
 
 ## Action Items
@@ -278,13 +256,13 @@ Exports from older versions are left in place. You can delete older duplicates b
 |---------|-----|
 | Can't connect via USB | Verify cable, ping `10.11.99.1`, check SSH password |
 | Can't connect via Wi-Fi | Same network? Try `ping remarkable.local` or use `--wifi-host <ip>` |
-| AI OCR returns errors | Check API key/token, verify package installed (`anthropic` or `openai`), check rate limits |
+| AI OCR returns errors | Check API key/token, check the configured model and provider rate limits |
 | Empty Markdown files | AI provider may have failed — check log file for details |
 | v6 notebooks not converting | Ensure `rmc` is installed (`pip install rmc`) — required for v6 .rm format |
 | Watch lock error | Quit the existing watcher from its status icon; locks are stored locally, outside the backup |
 | Permission errors | Ensure output directories are writable; run as admin on Windows if needed |
 
-For any issue, re-run your command with `--log-level DBG` to get detailed output. See [How to get DEBUG logs](docs/debug-logs.md) for details.
+For any issue, re-run your command with `--log-level DBG` to get detailed output. See [How to get DEBUG logs](docs/debug-logs.md) for details and the [connection troubleshooting guide](troubleshooting_guide.md) for SSH diagnostic steps.
 
 ## Acknowledgements
 
