@@ -128,8 +128,7 @@ class GoogleProvider(BaseAIProvider):
 
 def _is_google_rate_limit(exc: Exception) -> bool:
     """Check if an exception is a Google rate limit error."""
-    exc_str = str(exc).lower()
-    return "429" in exc_str or "quota" in exc_str or "rate" in exc_str
+    return getattr(exc, "code", None) == 429
 
 
 def _parse_google_retry_after(exc: Exception) -> int:

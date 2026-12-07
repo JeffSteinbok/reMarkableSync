@@ -4,8 +4,54 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
+from google.genai.errors import ClientError
+from httpx import Request, Response
+from openai import RateLimitError
+from PIL import Image
 
-from src.ai import ClaudeProvider, GitHubCopilotProvider, GitHubModelsProvider, get_provider
+from src.ai import (
+    AIProviderError,
+    AIRateLimitError,
+    ClaudeProvider,
+    GitHubCopilotProvider,
+    GitHubModelsProvider,
+    get_provider,
+)
+from src.ai.base_provider import parse_retry_after
+from src.ai.google_provider import GoogleProvider
+
+
+@pytest.mark.parametrize("operation", ["transcription", "cleanup"])
+@pytest.mark.parametrize("status", [404, 429])
+def test_gemini_classifies_errors_by_status(tmp_path, operation, status):
+    provider = GoogleProvider(api_key="dummy")
+    provider._client = MagicMock()
+    provider._client.models.generate_content.side_effect = ClientError(
+        status, {"message": "Model rejected generateContent"}
+    )
+
+    with pytest.raises(AIProviderError) as raised:
+        if operation == "transcription":
+            image = tmp_path / "page.png"
+            Image.new("RGB", (1, 1)).save(image)
+            provider.transcribe_handwriting([image])
+        else:
+            provider.cleanup_text("Some text")
+
+    if status == 429:
+        assert type(raised.value) is AIRateLimitError
+        assert raised.value.retry_after == 60
+    else:
+        assert type(raised.value) is AIProviderError
+        assert "generateContent" in str(raised.value)
+
+
+def test_openai_rate_limit_keeps_message_retry_hint():
+    response = Response(429, request=Request("POST", "https://example.test"))
+    exc = RateLimitError("Please wait 27 seconds", response=response, body=None)
+
+    assert parse_retry_after(exc) == 27
+
 
 # ---------------------------------------------------------------------------
 # get_provider factory
