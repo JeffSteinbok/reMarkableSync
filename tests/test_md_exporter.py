@@ -1,12 +1,98 @@
 """Tests for the Markdown exporter."""
 
+import json
+from datetime import date
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
+import yaml
 
+from src.hybrid_converter import find_notebooks
 from src.pdf_md_converter import MarkdownExporter, _file_hash
 from src.utils import sanitize_name
+
+
+def test_page_frontmatter_round_trips_and_reexport_replaces_note(tmp_path):
+    pdf = tmp_path / "001.pdf"
+    _write_dummy_pdf(pdf)
+    notebook = _make_notebook("Project: X #1", "0001", "[Archive]/&Planning")
+    ocr = MagicMock()
+    ocr.pdf_to_images.return_value = [tmp_path / "image.png"]
+    ocr.ai_provider.cleanup_text.return_value = '# He said "hi" \\ café\nPage body'
+    ocr.ai_provider.model = "provider: model #1"
+    tags = ["#topic", "*reference", "&team", "true", "2024-01-01", "line 1\n---\nline 3"]
+    exporter = MarkdownExporter(
+        tmp_path / "out", tmp_path, ocr_engine=ocr, tags=tags, embed_images=False
+    )
+
+    folder = exporter.export_notebook(notebook, pdf, page_pdfs=[pdf])
+    (note,) = folder.glob("*.md")
+    lines = note.read_text(encoding="utf-8").splitlines()
+    closing = lines.index("---", 1)
+    assert lines[0] == "---"
+    assert yaml.safe_load("\n".join(lines[1:closing])) == {
+        "title": 'He said "hi" \\ café',
+        "source": "reMarkable",
+        "remarkable_id": "0001",
+        "notebook": "Project: X #1",
+        "folder": "[Archive]/&Planning",
+        "page": 1,
+        "remarkable_page_id": "001",
+        "ai_provider": "MagicMock",
+        "ai_model": "provider: model #1",
+        "tags": tags,
+    }
+    assert lines[closing + 1 :] == ["", "Page body", ""]
+
+    ocr.ai_provider.cleanup_text.return_value = "# Revised title"
+    exporter.export_notebook(notebook, pdf, force=True, page_pdfs=[pdf])
+    assert [path.name for path in folder.glob("*.md")] == ["001 - Revised title.md"]
+
+
+def test_reexport_replaces_legacy_note_with_invalid_frontmatter(tmp_path):
+    pdf = tmp_path / "page.pdf"
+    _write_dummy_pdf(pdf)
+    notebook = _make_notebook("Note", "note-id")
+    exporter = MarkdownExporter(tmp_path / "out", tmp_path, embed_images=False)
+    folder = exporter.output_dir / "Note"
+    folder.mkdir()
+    (folder / "001 - Old.md").write_text(
+        '---\ntitle: "He said "hi""\nsource: reMarkable\nremarkable_id: note-id\n'
+        "notebook: Project: X #1\npage: 1\nremarkable_page_id: page\n---\n",
+        encoding="utf-8",
+    )
+
+    exporter.export_notebook(notebook, pdf, force=True, page_pdfs=[pdf])
+    assert [path.name for path in folder.glob("*.md")] == ["001.md"]
+
+
+@pytest.mark.parametrize(
+    ("timestamps", "expected"),
+    [
+        ({"createdTime": "1700000000000", "lastModified": "1720000000000"}, date(2023, 11, 14)),
+        ({"createdTime": "invalid", "lastModified": 1720000000000}, date(2024, 7, 3)),
+        ({}, None),
+    ],
+)
+def test_page_created_date_comes_from_backup_metadata(tmp_path, timestamps, expected):
+    pdf = tmp_path / "Notebooks" / "note-id" / "page.pdf"
+    _write_dummy_pdf(pdf)
+    pdf.parent.with_suffix(".metadata").write_text(
+        json.dumps({"type": "DocumentType", "visibleName": "Note", **timestamps}),
+        encoding="utf-8",
+    )
+    (notebook,) = find_notebooks(tmp_path)
+    exporter = MarkdownExporter(tmp_path / "out", tmp_path, embed_images=False)
+
+    for force in (False, True):
+        folder = exporter.export_notebook(notebook, pdf, force=force, page_pdfs=[pdf])
+        (note,) = folder.glob("*.md")
+        fields = yaml.safe_load(note.read_text(encoding="utf-8").split("---\n")[1])
+        if expected is None:
+            assert "created" not in fields
+        else:
+            assert fields["created"] == expected
 
 
 def test_failed_ocr_is_not_reported_as_a_successful_export(tmp_path):
@@ -468,8 +554,7 @@ class TestMarkdownExporter:
 
         md_files = list(Path(result).glob("*.md"))
         content = md_files[0].read_text(encoding="utf-8")
-        assert "  - remarkable" in content
-        assert "  - test" in content
+        assert yaml.safe_load(content.split("---\n")[1])["tags"] == ["remarkable", "test"]
 
     def test_incremental_skip_unchanged(self, tmp_path):
         output_dir = tmp_path / "output"
