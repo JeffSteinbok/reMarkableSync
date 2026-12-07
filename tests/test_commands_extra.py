@@ -23,7 +23,10 @@ pytestmark = pytest.mark.usefixtures("runtime_dir")
     [
         (["backup", "--force"], "remarkablesync.commands.backup_command"),
         (["sync", "--force-backup"], "remarkablesync.commands.sync_command"),
-        (["md", "--with-backup", "--force-backup", "--no-ai-ocr"], "remarkablesync.commands.pipeline"),
+        (
+            ["md", "--with-backup", "--force-backup", "--no-ai-ocr"],
+            "remarkablesync.commands.pipeline",
+        ),
     ],
 )
 def test_cli_passes_force_and_verify_to_backup(args, backup_module, monkeypatch, tmp_path):
@@ -54,7 +57,8 @@ def test_md_ai_ocr_cli_toggle(args, enabled, monkeypatch, tmp_path):
     monkeypatch.setattr(entry, "print_header", lambda: None)
     monkeypatch.setattr(entry, "check_config_compatibility", lambda: True)
     monkeypatch.setattr(
-        "remarkablesync.config.load_config", lambda: {"ai_provider": "github", "output_dir": str(tmp_path)}
+        "remarkablesync.config.load_config",
+        lambda: {"ai_provider": "github", "output_dir": str(tmp_path)},
     )
     with (
         patch("remarkablesync.commands.pipeline.run_pipeline", return_value=0) as pipeline,
@@ -443,7 +447,9 @@ class TestRunConvertCommand:
         output_dir = tmp_path / "pdf"
         output_dir.mkdir(parents=True)
 
-        with patch("remarkablesync.config.load_config", return_value={"backup_dir": str(configured_backup)}):
+        with patch(
+            "remarkablesync.config.load_config", return_value={"backup_dir": str(configured_backup)}
+        ):
             result = run_convert_command(
                 backup_dir=None,
                 output_dir=output_dir,
@@ -469,7 +475,9 @@ class TestRunConvertCommand:
         output_dir = tmp_path / "pdf"
         output_dir.mkdir(parents=True)
 
-        with patch("remarkablesync.config.load_config", return_value={"backup_dir": str(configured_backup)}):
+        with patch(
+            "remarkablesync.config.load_config", return_value={"backup_dir": str(configured_backup)}
+        ):
             result = run_convert_command(
                 backup_dir=None,
                 output_dir=output_dir,
@@ -497,7 +505,9 @@ class TestRunConvertCommand:
         output_dir.mkdir(parents=True)
         monkeypatch.chdir(tmp_path)
 
-        with patch("remarkablesync.config.load_config", return_value={"backup_dir": str(configured_backup)}):
+        with patch(
+            "remarkablesync.config.load_config", return_value={"backup_dir": str(configured_backup)}
+        ):
             result = run_convert_command(
                 backup_dir=tmp_path / "remarkable_backup",
                 output_dir=output_dir,
@@ -520,7 +530,9 @@ class TestRunConvertCommand:
         output_dir = tmp_path / "pdf"
         output_dir.mkdir(parents=True)
 
-        with patch("remarkablesync.config.load_config", return_value={"backup_dir": str(configured_backup)}):
+        with patch(
+            "remarkablesync.config.load_config", return_value={"backup_dir": str(configured_backup)}
+        ):
             result = run_convert_command(
                 backup_dir=tmp_path / "missing_backup",
                 output_dir=output_dir,
@@ -905,7 +917,9 @@ class TestRunWatchCommand:
 
         with (
             patch("remarkablesync.commands.watch_command._WatchTray", return_value=tray_mock),
-            patch("remarkablesync.commands.watch_command._TrayLogHandler", return_value=handler_mock),
+            patch(
+                "remarkablesync.commands.watch_command._TrayLogHandler", return_value=handler_mock
+            ),
             patch("remarkablesync.commands.watch_command._interruptible_sleep"),
         ):
             result = run_watch_command(
@@ -942,7 +956,9 @@ class TestRunWatchCommand:
 
         with (
             patch("remarkablesync.commands.watch_command._WatchTray", return_value=tray_mock),
-            patch("remarkablesync.commands.watch_command._TrayLogHandler", return_value=handler_mock),
+            patch(
+                "remarkablesync.commands.watch_command._TrayLogHandler", return_value=handler_mock
+            ),
             patch("remarkablesync.commands.watch_command._interruptible_sleep"),
             patch("remarkablesync.commands.watch_command.FileLock", return_value=lock_mock),
         ):
@@ -977,7 +993,9 @@ class TestRunWatchCommand:
 
         with (
             patch("remarkablesync.commands.watch_command._WatchTray", return_value=tray_mock),
-            patch("remarkablesync.commands.watch_command._TrayLogHandler", return_value=handler_mock),
+            patch(
+                "remarkablesync.commands.watch_command._TrayLogHandler", return_value=handler_mock
+            ),
             patch("remarkablesync.commands.watch_command._interruptible_sleep") as sleep,
             patch("remarkablesync.commands.watch_command.FileLock", return_value=lock_mock),
         ):

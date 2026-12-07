@@ -1,3 +1,4 @@
+import os
 import subprocess
 import sys
 import tarfile
@@ -12,11 +13,17 @@ def test_distribution_layout(tmp_path):
     subprocess.run(
         [sys.executable, "-m", "build", "--outdir", str(dist)],
         cwd=root,
+        env={**os.environ, "PIP_CONSTRAINT": str(root / "requirements-constraints.txt")},
         check=True,
     )
 
     with tarfile.open(next(dist.glob("*.tar.gz"))) as sdist:
         paths = {name.partition("/")[2] for name in sdist.getnames()}
+        assert {
+            "requirements.txt",
+            "requirements-build.txt",
+            "requirements-constraints.txt",
+        } <= paths
         assert not any(path == "tests" or path.startswith("tests/") for path in paths)
         assert "requirements-dev.txt" not in paths
 

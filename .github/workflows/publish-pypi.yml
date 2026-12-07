@@ -27,7 +27,9 @@ jobs:
           pip install -c requirements-constraints.txt --build-constraint requirements-constraints.txt build setuptools wheel twine
 
       - name: Build package
-        run: python -m build --no-isolation
+        env:
+          PIP_CONSTRAINT: ${{ github.workspace }}/requirements-constraints.txt
+        run: python -m build
 
       - name: Check package
         run: twine check dist/*

@@ -32,7 +32,9 @@ def test_watch_keeps_both_locks_and_log_outside_backup(monkeypatch, tmp_path, ru
     backup = tmp_path / "OneDrive" / "backup"
     tray = _WatchTray("sync", False, 1, backup_dir=backup)
     monkeypatch.setattr("remarkablesync.commands.watch_command._WatchTray", lambda **kwargs: tray)
-    monkeypatch.setattr("remarkablesync.commands.watch_command._interruptible_sleep", lambda *args: None)
+    monkeypatch.setattr(
+        "remarkablesync.commands.watch_command._interruptible_sleep", lambda *args: None
+    )
     lock_dir = get_lock_dir(backup)
 
     def run_once():
@@ -184,7 +186,9 @@ def test_status_window_startup_failure_is_logged_notified_and_retryable(
         root.destroy.assert_called_once()
 
     retry = MagicMock()
-    monkeypatch.setattr("remarkablesync.commands.watch_command._StatusWindow", MagicMock(return_value=retry))
+    monkeypatch.setattr(
+        "remarkablesync.commands.watch_command._StatusWindow", MagicMock(return_value=retry)
+    )
     tray.show_status_window()
     assert tray._status_window is retry
     retry.start.assert_called_once()
@@ -270,7 +274,9 @@ def test_watch_logs_status_startup_errors_before_first_sync(monkeypatch, tmp_pat
         finally:
             process_lock.release()
 
-    monkeypatch.setattr("remarkablesync.commands.watch_command._run_watch_loop", fail_window_before_sync)
+    monkeypatch.setattr(
+        "remarkablesync.commands.watch_command._run_watch_loop", fail_window_before_sync
+    )
     try:
         assert run_watch_command(300, tmp_path / "backup", MagicMock(), log_level="NONE") == 0
         log = (runtime_dir / "logs" / "remarkablesync.log").read_text(encoding="utf-8")
