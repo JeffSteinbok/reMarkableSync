@@ -128,8 +128,12 @@ class GoogleProvider(BaseAIProvider):
 
 
 def _is_google_rate_limit(exc: Exception) -> bool:
-    """Check if an exception is a Google rate limit error."""
-    return getattr(exc, "code", None) == 429
+    """Require Gemini SDK status metadata before treating an error as throttling."""
+    try:
+        from google.genai.errors import APIError
+    except ImportError:
+        return False
+    return isinstance(exc, APIError) and exc.code == 429
 
 
 def _parse_google_retry_after(exc: Exception) -> int:
