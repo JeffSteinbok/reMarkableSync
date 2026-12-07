@@ -116,6 +116,17 @@ def test_status_window_startup_failure_is_logged_notified_and_retryable(
     retry.show.assert_called_once()
 
 
+def test_log_detail_updates_tooltip_without_rebuilding_menu():
+    tray = _WatchTray(mode="sync", enabled=True, interval=300)
+    tray._icon = MagicMock()
+    tray.set_detail("First file")
+    tray.set_detail("Second file")
+
+    assert tray._icon.title == "reMarkableSync - Second file"
+    assert tray.get_log_lines() == ["First file", "Second file"]
+    tray._icon.update_menu.assert_not_called()
+
+
 def test_status_window_requests_never_call_tk_from_the_sync_thread():
     tray = _WatchTray(mode="sync", enabled=True, interval=300)
     window = _StatusWindow(tray)

@@ -43,6 +43,8 @@ def run_pipeline(
     use_cloud: bool = False,
     wifi_host: str = "",
     watch: bool = False,
+    *,
+    verify: bool = False,
 ) -> int:
     """Run the full pipeline: backup → PDF → OCR/AI → Markdown export.
 
@@ -67,6 +69,7 @@ def run_pipeline(
         use_cloud: Download from reMarkable Cloud.
         wifi_host: Wi-Fi IP/hostname.
         watch: Resume pending work and skip cycles when the tablet is offline.
+        verify: Verify local backup file checksums.
 
     Returns:
         Exit code (0 for success, 1 for failure).
@@ -144,6 +147,7 @@ def run_pipeline(
             success, updated_uuids, updated_pages = backup_tool.run_backup(
                 backup_templates=True,
                 force=force_backup,
+                verify=verify,
                 **backup_callbacks,
             )
             if (
