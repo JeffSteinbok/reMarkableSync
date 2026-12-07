@@ -7,6 +7,7 @@ from typing import Optional
 from ..backup import ReMarkableBackup
 from ..backup.connection import USB_HOST
 from ..utils.logging import setup_logging
+from . import TABLET_UNREACHABLE
 
 
 def run_sync_command(
@@ -44,7 +45,7 @@ def run_sync_command(
         verify: Verify local backup file checksums.
 
     Returns:
-        Exit code (0 for success, 1 for failure)
+        Exit code (0 for success, 1 for failure, TABLET_UNREACHABLE when waiting in watch mode)
     """
     import time as _time
 
@@ -120,7 +121,7 @@ def run_sync_command(
             return 0
         elif watch and getattr(backup_tool.connection, "tablet_unreachable", False) is True:
             logging.info("Tablet is unreachable. Skipping this watch cycle.")
-            return 0
+            return TABLET_UNREACHABLE
         else:
             print("\n[ERROR] Sync failed. Check logs for details.")
             return 1
@@ -129,6 +130,6 @@ def run_sync_command(
         print("\n\n[INTERRUPTED] Sync interrupted by user")
         return 130
     except Exception as e:
-        logging.error("Unexpected error: %s", e)
+        logging.exception("Unexpected error: %s", e)
         print(f"\n[ERROR] Unexpected error: {e}")
         return 1

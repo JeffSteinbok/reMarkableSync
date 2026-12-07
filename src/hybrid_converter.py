@@ -5,15 +5,15 @@ This is a helper module providing core conversion functionality.
 Do not run directly - use the main RemarkableSync entry point instead.
 
 Entry Point:
-    RemarkableSync.py convert [OPTIONS]
+    reMarkableSync pdf [OPTIONS]
 
 This module provides:
 - Automatic file version detection by reading .rm file headers
 - Batch conversion with progress tracking
 - Folder structure preservation matching ReMarkable organization
 - PDF merging to create single documents from multi-page notebooks
-- Support for v5 format files (rmrl) and v6 format files (rmc)
-- Detection and reporting for v4/v3 files (limited support)
+- Support for v4 and v5 format files (ReportLab) and v6 format files (rmc)
+- Detection and reporting for v3 files
 """
 
 import hashlib
@@ -44,26 +44,6 @@ def _hash_file(path: Path) -> str:
         for chunk in iter(lambda: fh.read(65536), b""):
             h.update(chunk)
     return h.hexdigest()
-
-
-def setup_logging(verbose: bool = False):
-    """Configure logging with appropriate levels and formatting.
-
-    Sets up logging with timestamp formatting and suppresses verbose
-    output from third-party libraries (svglib, reportlab) that can
-    clutter the console during PDF conversion.
-
-    Args:
-        verbose: Enable DEBUG level logging if True, INFO level if False
-    """
-    level = logging.DEBUG if verbose else logging.INFO
-    logging.basicConfig(
-        level=level, format="%(asctime)s - %(levelname)s - %(message)s", datefmt="%Y-%m-%d %H:%M:%S"
-    )
-
-    # Suppress verbose debug messages from svglib that clutter the output
-    logging.getLogger("svglib.svglib").setLevel(logging.WARNING)
-    logging.getLogger("reportlab").setLevel(logging.WARNING)
 
 
 class NotebookInventory(list[Dict]):
@@ -546,7 +526,6 @@ def convert_notebook(
     changed_page_ids: Optional[set] = None,
     on_page_done: Optional[callable] = None,
     on_page_start: Optional[callable] = None,
-    registry=None,
     rendered_page_ids: Optional[set[str]] = None,
     on_page_rendered: Optional[Callable[[str], None]] = None,
     merge_baseline: Optional[Callable[[str], str]] = None,
@@ -569,24 +548,13 @@ def convert_notebook(
             When *None* all pages are (re-)converted.
         on_page_done: Callback ``(cached: bool)`` called after each page.
             *cached* is True when the page was served from cache.
-        registry: Optional :class:`~src.utils.name_registry.NameRegistry`
-            for stable, deduplicated output path names.
         output_stem: Preallocated relative output path without the PDF extension.
     """
-    # Build output directory using registry if available, else plain sanitize
     hierarchy = notebook.get("folder_hierarchy", [])
     output_notebook_dir = output_dir
     if output_stem is not None:
         output_notebook_dir = output_dir / output_stem.parent
         safe_name = output_stem.name
-    elif registry:
-        for i, (folder_name, folder_uuid) in enumerate(hierarchy):
-            parent_uuid = hierarchy[i - 1][1] if i > 0 else ""
-            output_notebook_dir = output_notebook_dir / registry.get_or_assign(
-                folder_uuid, folder_name, parent_uuid
-            )
-        parent_uuid = hierarchy[-1][1] if hierarchy else ""
-        safe_name = registry.get_or_assign(notebook["uuid"], notebook["name"], parent_uuid)
     else:
         for folder_name, _ in hierarchy:
             output_notebook_dir = output_notebook_dir / sanitize_name(folder_name)

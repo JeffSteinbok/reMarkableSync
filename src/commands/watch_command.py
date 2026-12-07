@@ -19,6 +19,7 @@ from typing import Any, Callable, Optional
 
 from ..config import get_lock_dir, get_log_dir
 from ..utils.logging import LOG_FILE_NAME, setup_logging
+from . import TABLET_UNREACHABLE
 
 STATUS_ICON_NAME = "menu bar icon" if sys.platform == "darwin" else "system tray icon"
 
@@ -540,6 +541,7 @@ class _WatchTray:
             "Success": "🟢",
             "Failure": "🔴",
             "Backoff": "🟠",
+            "Waiting for tablet": "🔵",
             "Paused": "⏸️",
             "Stopped": "⏹️",
         }
@@ -577,7 +579,7 @@ class _WatchTray:
             pystray.MenuItem(
                 "Sync Now",
                 self._on_sync_now,
-                enabled=self._status in ("Idle", "Success", "Failure"),
+                enabled=not self._paused and self._status not in ("Running", "Stopped"),
             ),
             pystray.MenuItem(pause_label, self._on_pause_resume),
             pystray.MenuItem("Sync Interval", interval_submenu),
@@ -1228,7 +1230,7 @@ def _interruptible_sleep(seconds: int, tray: _WatchTray) -> None:
         if tray.quit_event.is_set():
             return
         if tray.sync_now_event.is_set():
-            tray.sync_now_event.clear()
+            # The loop consumes the request when it can start a cycle.
             return
         if tray.paused:
             while tray.paused and not tray.quit_event.is_set():
@@ -1237,7 +1239,7 @@ def _interruptible_sleep(seconds: int, tray: _WatchTray) -> None:
                 return
             # Unpaused — run immediately
             return
-        time.sleep(1)
+        tray.sync_now_event.wait(min(1, max(0, deadline - time.monotonic())))
 
 
 # ---------------------------------------------------------------------------
@@ -1288,24 +1290,13 @@ def _run_watch_loop(
                     pass
 
             current_interval = tray.interval
-            if current_interval == 0:
-                tray.set_status("Idle")
-                while not tray.sync_now_event.is_set() and not tray.quit_event.is_set():
-                    time.sleep(1)
-                if tray.quit_event.is_set():
-                    break
+            if tray.sync_now_event.is_set():
                 tray.sync_now_event.clear()
-
-            if current_backoff > 0:
-                tray.set_status("Backoff")
-                logging.warning(
-                    "Backing off for %s after %d consecutive failure(s).",
-                    _format_interval(current_backoff),
-                    consecutive_failures,
-                )
-                _interruptible_sleep(current_backoff, tray)
-                if tray.quit_event.is_set():
-                    break
+                consecutive_failures = 0
+                current_backoff = 0
+            elif current_interval == 0:
+                tray.sync_now_event.wait(1)
+                continue
 
             lock = FileLock(lock_path)
             if not lock.acquire():
@@ -1321,49 +1312,53 @@ def _run_watch_loop(
 
             try:
                 exit_code = run_once()
-                tray.clear_progress()
-                if exit_code == 0:
-                    consecutive_failures = 0
-                    current_backoff = 0
-                    ts2 = datetime.now().strftime("%H:%M:%S")
-                    if current_interval > 0:
-                        next_ts = _next_run_time(current_interval)
-                        tray.set_status("Success", next_sync=next_ts, sync_ok=True)
-                        print(f"  [{ts2}] ✓ {mode} succeeded. Next at {next_ts}.\n")
-                    else:
-                        tray.set_status("Success", sync_ok=True)
-                        print(f"  [{ts2}] ✓ {mode} succeeded.\n")
-                else:
-                    tray.set_status("Failure", sync_ok=False)
-                    consecutive_failures += 1
-                    current_backoff = min(
-                        _INITIAL_BACKOFF * (_BACKOFF_FACTOR ** (consecutive_failures - 1)),
-                        _MAX_BACKOFF,
-                    )
-                    ts2 = datetime.now().strftime("%H:%M:%S")
-                    print(
-                        f"  [{ts2}] ✗ {mode} failed (exit {exit_code}). "
-                        f"Failures: {consecutive_failures}.\n"
-                    )
-            except Exception as exc:
-                tray.set_status("Failure", sync_ok=False)
-                consecutive_failures += 1
-                current_backoff = min(
-                    _INITIAL_BACKOFF * (_BACKOFF_FACTOR ** (consecutive_failures - 1)),
-                    _MAX_BACKOFF,
-                )
-                logging.error("Unexpected error during %s: %s", mode, exc)
+            except Exception:
+                logging.exception("Unexpected error during %s", mode)
+                exit_code = 1
             finally:
                 lock.release()
+                tray.clear_progress()
 
-            if current_interval > 0:
-                next_ts = _next_run_time(current_interval)
-                tray.set_detail("")
-                tray.set_status(
-                    "Idle" if consecutive_failures == 0 else "Failure",
-                    next_sync=next_ts,
+            ts2 = datetime.now().strftime("%H:%M:%S")
+            delay = current_interval
+            sync_ok = None
+            next_sync = _next_run_time(delay) if delay else ""
+            if exit_code == 0:
+                consecutive_failures = 0
+                current_backoff = 0
+                status = "Idle" if current_interval > 0 else "Success"
+                sync_ok = True
+                next_run = f" Next at {next_sync}." if next_sync else ""
+                print(f"  [{ts2}] ✓ {mode} succeeded.{next_run}\n")
+            elif exit_code == TABLET_UNREACHABLE:
+                consecutive_failures = 0
+                current_backoff = 0
+                status = "Waiting for tablet"
+                print(f"  [{ts2}] Waiting for tablet.\n")
+            else:
+                consecutive_failures += 1
+                current_backoff = min(
+                    current_backoff * _BACKOFF_FACTOR or _INITIAL_BACKOFF, _MAX_BACKOFF
                 )
-                _interruptible_sleep(current_interval, tray)
+                status = "Backoff" if current_interval > 0 else "Failure"
+                sync_ok = False
+                print(
+                    f"  [{ts2}] ✗ {mode} failed (exit {exit_code}). "
+                    f"Failures: {consecutive_failures}.\n"
+                )
+                if current_interval > 0:
+                    delay += current_backoff
+                    next_sync = _next_run_time(delay)
+                    logging.warning(
+                        "Backing off for %s after %d consecutive failure(s).",
+                        _format_interval(current_backoff),
+                        consecutive_failures,
+                    )
+
+            tray.set_detail("")
+            tray.set_status(status, next_sync=next_sync, sync_ok=sync_ok)
+            if delay:
+                _interruptible_sleep(delay, tray)
     except KeyboardInterrupt:
         pass
     finally:
@@ -1394,7 +1389,7 @@ def run_watch_command(
         interval: Seconds between sync attempts (0 = manual only).
         backup_dir: Backup directory (identifies the machine-local locks).
         run_once: Callable that performs one sync pass and returns an exit
-                  code (0 = success, non-zero = failure).
+                  code (0 = success, TABLET_UNREACHABLE = waiting, otherwise failure).
         log_level: Logging level string.
         mode: Human-readable mode label shown in log messages.
         use_systray: Enable a best-effort system tray status icon.

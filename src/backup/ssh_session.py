@@ -71,6 +71,7 @@ class SSHSession:
         self._ssh_client: Optional[paramiko.SSHClient] = None
         self._scp_client: Optional[SCPClient] = None
         self._host: Optional[str] = None
+        self.tablet_unreachable = False
 
     @property
     def is_connected(self) -> bool:
@@ -110,16 +111,19 @@ class SSHSession:
             paramiko.AuthenticationException: If authentication fails.
         """
         self._host = host
+        self.tablet_unreachable = False
 
         # Quick TCP check before full SSH handshake
         sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         sock.settimeout(timeout)
         try:
             sock.connect((host, port))
-            sock.close()
-        except (socket.timeout, OSError) as e:
+        except OSError as e:
+            self.tablet_unreachable = True
             logging.info("TCP connect to %s:%d failed: %s", host, port, e)
             return False
+        finally:
+            sock.close()
 
         try:
             self._ssh_client = paramiko.SSHClient()
