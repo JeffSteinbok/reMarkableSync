@@ -9,15 +9,9 @@ echo "RemarkableSync - macOS Build Script"
 echo "=================================================="
 echo ""
 
-# Check if PyInstaller is installed
-if ! command -v pyinstaller &> /dev/null; then
-    echo "ERROR: PyInstaller not found. Installing..."
-    pip install pyinstaller
-fi
-
-# Check if dependencies are installed
 echo "Installing dependencies..."
-pip install -r requirements.txt
+python3 -m pip install -c requirements-constraints.txt --upgrade pip
+python3 -m pip install -c requirements-constraints.txt --build-constraint requirements-constraints.txt -r requirements.txt pyinstaller
 
 # Clean previous builds
 echo ""

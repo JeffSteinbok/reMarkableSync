@@ -340,7 +340,7 @@ class TestV6ConvertToPdf:
 def test_legacy_strokes_render_without_rmrl_and_preserve_extended_height(
     tmp_path, version, converter
 ):
-    from PyPDF2 import PdfReader
+    from pypdf import PdfReader
 
     header = RM_HEADER_TEMPLATE.format(v=version).encode("ascii")
     stroke_header = (

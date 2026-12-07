@@ -14,6 +14,7 @@ from .base_provider import (
     get_transcription_prompt,
     parse_retry_after,
 )
+from .model_defaults import GITHUB_MODELS_MODEL
 
 
 class GitHubModelsProvider(BaseAIProvider):
@@ -24,7 +25,7 @@ class GitHubModelsProvider(BaseAIProvider):
     """
 
     GITHUB_COPILOT_ENDPOINT = "https://api.githubcopilot.com"
-    DEFAULT_MODEL = "gpt-4o"
+    DEFAULT_MODEL = GITHUB_MODELS_MODEL
 
     def __init__(self, api_key: str = "", model: str = "", endpoint: str = ""):
         """Initialise the GitHub Copilot provider.
@@ -32,7 +33,7 @@ class GitHubModelsProvider(BaseAIProvider):
         Args:
             api_key: GitHub PAT or OAuth token. Falls back to the
                 ``GITHUB_TOKEN`` env-var.
-            model: Model identifier. Defaults to ``gpt-4o``.
+            model: Model identifier. Defaults to the provider's configured default.
             endpoint: Base URL for the inference endpoint. Defaults to the
                 GitHub Copilot endpoint.
         """

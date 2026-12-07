@@ -274,7 +274,7 @@ reMarkableSync is built on top of these excellent open-source projects:
 | [rmc](https://github.com/ricklupton/rmc) | Converts reMarkable v6 `.rm` files to SVG |
 | [svglib](https://github.com/deeplook/svglib) | Converts SVG to ReportLab drawings |
 | [ReportLab](https://github.com/MrBitBucket/reportlab-mirror) | Renders drawings and templates to PDF |
-| [PyPDF2](https://github.com/py-pdf/pypdf) | Merges and overlays PDF pages |
+| [pypdf](https://github.com/py-pdf/pypdf) | Merges and overlays PDF pages |
 | [PyMuPDF](https://github.com/pymupdf/PyMuPDF) | Rasterises PDF pages to images for AI OCR |
 | [Pillow](https://github.com/python-pillow/Pillow) | Image processing and manipulation |
 

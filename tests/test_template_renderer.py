@@ -158,7 +158,7 @@ class TestRenderTemplateToPdf:
 
 def _pdf_page_size(pdf_path):
     """Return (width, height) in PDF points for the first page of a PDF."""
-    from PyPDF2 import PdfReader
+    from pypdf import PdfReader
 
     reader = PdfReader(str(pdf_path))
     page = reader.pages[0]
@@ -229,7 +229,7 @@ class TestMergePdfWithTemplateLongPage:
 
     def test_long_content_page_not_clipped(self, tmp_path):
         """When content is taller than template, output must preserve content height."""
-        from PyPDF2 import PdfReader
+        from pypdf import PdfReader
 
         from src.hybrid_converter import merge_pdf_with_template
         from src.template_renderer import TemplateRenderer
@@ -255,3 +255,39 @@ class TestMergePdfWithTemplateLongPage:
             f"Output page height {out_height} is shorter than content height {long_h}; "
             "long page was clipped by the template."
         )
+
+    @pytest.mark.parametrize("blank_page", [False, True])
+    def test_template_drawing_is_preserved(self, tmp_path, blank_page):
+        """Apply the template even when the content page has no stream."""
+        from pypdf import PdfReader, PdfWriter
+
+        from src.hybrid_converter import merge_pdf_with_template
+
+        content_pdf = tmp_path / "content.pdf"
+        template_pdf = tmp_path / "template.pdf"
+        output_pdf = tmp_path / "merged.pdf"
+
+        if blank_page:
+            writer = PdfWriter()
+            writer.add_blank_page(width=100, height=200)
+            writer.write(content_pdf)
+        else:
+            canvas = RLCanvas(str(content_pdf), pagesize=(100, 200))
+            canvas.rect(20, 30, 40, 50)
+            canvas.save()
+
+        canvas = RLCanvas(str(template_pdf), pagesize=(100, 200))
+        canvas.rect(10, 20, 30, 40)
+        canvas.save()
+
+        assert merge_pdf_with_template(content_pdf, template_pdf, output_pdf)
+        page = PdfReader(output_pdf).pages[0]
+        assert (page.mediabox.width, page.mediabox.height) == (100, 200)
+        rectangles = [
+            operands for operands, operator in page.get_contents().operations if operator == b"re"
+        ]
+        expected = [[10, 20, 30, 40]]
+        if not blank_page:
+            expected.append([20, 30, 40, 50])
+        assert rectangles[-len(expected) :] == expected
+        assert "/F1" in page["/Resources"]["/Font"]

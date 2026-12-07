@@ -17,12 +17,13 @@ from .base_provider import (
     BaseAIProvider,
     get_transcription_prompt,
 )
+from .model_defaults import CLAUDE_MODEL
 
 
 class ClaudeProvider(BaseAIProvider):
     """AI provider backed by Anthropic Claude (vision + text models)."""
 
-    DEFAULT_MODEL = "claude-sonnet-4-6"
+    DEFAULT_MODEL = CLAUDE_MODEL
 
     def __init__(self, api_key: str = "", model: str = ""):
         """Initialise the Claude provider.
@@ -32,7 +33,7 @@ class ClaudeProvider(BaseAIProvider):
                 ``ANTHROPIC_API_KEY`` / ``ANTHROPIC_AUTH_TOKEN`` environment
                 variables when empty.
             model: Claude model identifier.  Defaults to
-                ``claude-sonnet-4-6``.
+                the provider's configured default.
         """
         self.api_key = (
             api_key

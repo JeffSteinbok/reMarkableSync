@@ -18,8 +18,9 @@ class Remarkablesync < Formula
     system python3, "-m", "venv", libexec
 
     # Install the package using pip in the virtualenv
-    system libexec/"bin/pip", "install", "--upgrade", "pip", "setuptools", "wheel"
-    system libexec/"bin/pip", "install", buildpath
+    constraints = buildpath/"requirements-constraints.txt"
+    system libexec/"bin/pip", "install", "-c", constraints, "--upgrade", "pip"
+    system libexec/"bin/pip", "install", "-c", constraints, "--build-constraint", constraints, buildpath
 
     # Create bin wrappers
     bin.install_symlink libexec/"bin/reMarkableSync"

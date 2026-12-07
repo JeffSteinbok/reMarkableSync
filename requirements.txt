@@ -1,14 +1,9 @@
 paramiko>=3.0.0
 scp>=0.14.5
 requests>=2.31.0
-chardet<6
-tqdm>=4.66.0
-python-dateutil>=2.8.2
 click>=8.1.0
 rich>=13.0.0
-pathlib2>=2.3.7
-cryptography>=41.0.0
-PyPDF2>=3.0.0
+pypdf>=6.0.0
 svglib>=1.5.0
 reportlab>=4.0.0
 keyring>=24.0.0
