@@ -83,7 +83,7 @@ def get_transcription_prompt() -> str:
 def parse_retry_after(exc: Exception) -> Optional[int]:
     """Extract retry-after seconds from a rate-limit exception.
 
-    Recognizes HTTP 429 responses from requests and OpenAI SDK rate-limit errors.
+    Requires HTTP 429 on a response from requests or the OpenAI SDK.
 
     Args:
         exc: The exception to parse for retry information.
@@ -93,16 +93,17 @@ def parse_retry_after(exc: Exception) -> Optional[int]:
     """
     if isinstance(exc, HTTPError):
         response = exc.response
-        if response is None or response.status_code != 429:
-            return None
     else:
         try:
-            from openai import RateLimitError
+            from openai import APIStatusError
         except ImportError:
             return None
-        if not isinstance(exc, RateLimitError):
+        if not isinstance(exc, APIStatusError):
             return None
         response = exc.response
+
+    if response is None or response.status_code != 429:
+        return None
 
     retry_after = response.headers.get("Retry-After", "").strip()
     if re.fullmatch(r"[0-9]+", retry_after):

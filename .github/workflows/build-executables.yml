@@ -16,10 +16,10 @@ jobs:
     runs-on: windows-latest
     steps:
       - name: Checkout code
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
 
       - name: Set up Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@v7
         with:
           python-version: '3.11'
 
@@ -47,13 +47,13 @@ jobs:
           iscc /DAppVersion=${{ steps.get_version.outputs.version }} /DIsDev=1 release\windows-installer\setup.iss
 
       - name: Upload Windows artifacts
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@v7
         with:
           name: reMarkableSync-Windows
           path: reMarkableSync-Windows.zip
 
       - name: Upload Windows installer artifact
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@v7
         with:
           name: reMarkableSync-Windows-Installer
           path: RemarkableSync-Setup-*.exe
@@ -63,10 +63,10 @@ jobs:
     runs-on: macos-latest
     steps:
       - name: Checkout code
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
 
       - name: Set up Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@v7
         with:
           python-version: '3.11'
 
@@ -83,7 +83,7 @@ jobs:
         uses: ./.github/actions/build-macos-zip
 
       - name: Upload macOS artifacts
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@v7
         with:
           name: reMarkableSync-macOS
           path: reMarkableSync-macOS.zip
