@@ -6,7 +6,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 import requests
 
-from src.ai.base_provider import AIProviderError
+from src.ai.base_provider import AIProviderError, AIRateLimitError
 from src.ai.github_copilot_provider import (
     DEFAULT_COPILOT_ENDPOINT,
     GitHubCopilotProvider,
@@ -15,6 +15,43 @@ from src.ai.github_copilot_provider import (
     check_copilot_auth,
     get_available_models,
 )
+
+
+@pytest.mark.parametrize("model", ["claude-sonnet-4.5", "gpt-5-mini"])
+@pytest.mark.parametrize(
+    ("status", "retry_after", "expected_wait"),
+    [
+        (429, "125", 125),
+        (429, "0", 0),
+        (429, "Wed, 21 Oct 2015 07:28:00 GMT", 0),
+        (429, "invalid", 60),
+        (429, None, 60),
+        (403, "125", None),
+    ],
+)
+def test_copilot_transcription_uses_http_status_and_retry_after(
+    tmp_path, monkeypatch, model, status, retry_after, expected_wait
+):
+    provider = GitHubCopilotProvider(api_key="test-token", model=model)
+    monkeypatch.setattr(provider, "_ensure_copilot_token", lambda: True)
+    image = tmp_path / "page.png"
+    image.write_bytes(b"page")
+    response = requests.Response()
+    response.status_code = status
+    response.url = "https://example.test/429"
+    response._content = b"Quota request failed"
+    if retry_after is not None:
+        response.headers["retry-after"] = retry_after
+    monkeypatch.setattr(requests, "post", lambda *args, **kwargs: response)
+
+    with pytest.raises(AIProviderError) as raised:
+        provider.transcribe_handwriting([image])
+
+    if expected_wait is None:
+        assert type(raised.value) is AIProviderError
+    else:
+        assert type(raised.value) is AIRateLimitError
+        assert raised.value.retry_after == expected_wait
 
 
 class TestModelDetection:
