@@ -11,8 +11,53 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
+from click.testing import CliRunner
 
 pytestmark = pytest.mark.usefixtures("runtime_dir")
+
+
+@pytest.mark.parametrize(
+    ("args", "backup_module"),
+    [
+        (["backup", "--force"], "src.commands.backup_command"),
+        (["sync", "--force-backup"], "src.commands.sync_command"),
+        (["md", "--with-backup", "--force-backup", "--no-ai-ocr"], "src.commands.pipeline"),
+    ],
+)
+def test_cli_passes_force_to_backup(args, backup_module, monkeypatch, tmp_path):
+    import reMarkableSync as entry
+
+    monkeypatch.setattr(entry, "print_header", lambda: None)
+    monkeypatch.setattr(entry, "check_config_compatibility", lambda: True)
+    monkeypatch.setattr("src.config.load_config", lambda: {"pdf_dir": str(tmp_path / "pdf")})
+    with patch(f"{backup_module}.ReMarkableBackup") as backup:
+        backup.return_value.run_backup.return_value = (False, set(), {})
+        result = CliRunner().invoke(entry.cli, [*args, "-d", str(tmp_path / "backup")])
+
+    assert result.exit_code == 1, result.output
+    assert backup.return_value.run_backup.call_args.kwargs["force"] is True
+
+
+@pytest.mark.parametrize(
+    ("args", "enabled"),
+    [([], True), (["--ai-ocr"], True), (["--use-ai-ocr"], True), (["--no-ai-ocr"], False)],
+)
+def test_md_ai_ocr_cli_toggle(args, enabled, monkeypatch):
+    import reMarkableSync as entry
+
+    monkeypatch.setattr(entry, "print_header", lambda: None)
+    monkeypatch.setattr(entry, "check_config_compatibility", lambda: True)
+    monkeypatch.setattr("src.config.load_config", lambda: {"ai_provider": "github"})
+    with (
+        patch("src.commands.pipeline.run_pipeline", return_value=0) as pipeline,
+        patch("src.keyring_store.get_secret", return_value="test-key") as get_secret,
+    ):
+        result = CliRunner().invoke(entry.cli, ["md", *args])
+
+    assert result.exit_code == 0, result.output
+    assert pipeline.call_args.kwargs["use_ai_ocr"] is enabled
+    assert get_secret.called is enabled
+
 
 # ---------------------------------------------------------------------------
 # Helpers

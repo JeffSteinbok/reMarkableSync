@@ -90,6 +90,7 @@ def run_sync_command(
             force_convert_all=force_convert,
             convert_to_pdf=True,
             backup_templates=not skip_templates,
+            force=force_backup,
         )
 
         elapsed = _time.monotonic() - _start_time
