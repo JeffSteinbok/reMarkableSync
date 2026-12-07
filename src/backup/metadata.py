@@ -10,6 +10,7 @@ import json
 import logging
 from datetime import datetime, timezone
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 from typing import Dict
 
 
@@ -28,6 +29,7 @@ class FileMetadata:
         """
         self.metadata_file = metadata_file
         self.data = {}
+        self.dirty = False
         self.load()
 
     def load(self):
@@ -52,8 +54,17 @@ class FileMetadata:
         """
         try:
             self.metadata_file.parent.mkdir(parents=True, exist_ok=True)
-            with open(self.metadata_file, "w", encoding="utf-8") as f:
-                json.dump(self.data, f, indent=2)
+            stream = NamedTemporaryFile(
+                mode="w", encoding="utf-8", dir=self.metadata_file.parent, delete=False
+            )
+            temporary = Path(stream.name)
+            try:
+                with stream:
+                    json.dump(self.data, stream, indent=2)
+                temporary.replace(self.metadata_file)
+                self.dirty = False
+            finally:
+                temporary.unlink(missing_ok=True)
         except (OSError, TypeError) as e:
             logging.error("Failed to save metadata: %s", e)
 
@@ -78,7 +89,9 @@ class FileMetadata:
             return ""
         return hash_md5.hexdigest()
 
-    def should_sync_file(self, remote_file: Dict, local_path: Path) -> bool:
+    def should_sync_file(
+        self, remote_file: Dict, local_path: Path, *, verify: bool = False
+    ) -> bool:
         """Determine if file needs to be synced based on metadata comparison.
 
         Compares remote file metadata with stored local metadata to decide
@@ -93,28 +106,37 @@ class FileMetadata:
         """
         remote_path = remote_file["path"]
 
-        # File doesn't exist locally
-        if not local_path.exists():
+        stored = self.data.get(remote_path)
+        if stored is None or (
+            remote_file["mtime"] != stored.get("mtime") or remote_file["size"] != stored.get("size")
+        ):
             return True
 
-        # Check if we have metadata for this file
-        if remote_path not in self.data:
+        try:
+            local = local_path.stat()
+        except OSError:
             return True
 
-        stored_mtime = self.data[remote_path].get("mtime", 0)
-        stored_size = self.data[remote_path].get("size", 0)
+        if not verify and (
+            local.st_size == stored.get("local_size")
+            and local.st_mtime_ns == stored.get("local_mtime_ns")
+        ):
+            return False
 
-        # Check if remote file has changed
-        if remote_file["mtime"] != stored_mtime or remote_file["size"] != stored_size:
-            return True
-
-        # Verify local file integrity
+        # Verify legacy entries and local stat changes against the last downloaded copy.
         current_hash = self.get_file_hash(local_path)
-        stored_hash = self.data[remote_path].get("hash", "")
+        if not current_hash or current_hash != stored.get("hash"):
+            return True
+        if (local.st_size, local.st_mtime_ns) != (
+            stored.get("local_size"),
+            stored.get("local_mtime_ns"),
+        ):
+            stored["local_size"] = local.st_size
+            stored["local_mtime_ns"] = local.st_mtime_ns
+            self.dirty = True
+        return False
 
-        return current_hash != stored_hash
-
-    def update_file_metadata(self, remote_file: Dict, local_path: Path):
+    def update_file_metadata(self, remote_file: Dict, local_path: Path, *, pending: bool = False):
         """Update metadata for synced file with current information.
 
         Stores file metadata including modification time, size, hash,
@@ -124,10 +146,19 @@ class FileMetadata:
             remote_file: Dictionary with remote file metadata
             local_path: Local path of the synced file
         """
+        local = local_path.stat()
         file_hash = self.get_file_hash(local_path)
-        self.data[remote_file["path"]] = {
+        if not file_hash:
+            raise OSError(f"Could not hash downloaded file: {local_path}")
+        entry = {
             "mtime": remote_file["mtime"],
             "size": remote_file["size"],
             "hash": file_hash,
+            "local_size": local.st_size,
+            "local_mtime_ns": local.st_mtime_ns,
             "last_sync": datetime.now(timezone.utc).isoformat(),
         }
+        if pending:
+            entry["pending"] = True
+        self.dirty = True
+        self.data[remote_file["path"]] = entry

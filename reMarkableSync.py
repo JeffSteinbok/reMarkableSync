@@ -219,6 +219,7 @@ def cli(ctx, log_level):
 @add_log_level_option
 @click.option("--skip-templates", is_flag=True, help="Skip backing up template files")
 @click.option("--force", "-f", is_flag=True, help="Force backup all files (ignore sync status)")
+@click.option("--verify", is_flag=True, help="Verify local backup file checksums")
 @add_connection_options
 def backup(
     backup_dir: Optional[Path],
@@ -226,6 +227,7 @@ def backup(
     log_level: str,
     skip_templates: bool,
     force: bool,
+    verify: bool,
     host: Optional[str],
     use_wifi: bool,
     wifi_host: Optional[str],
@@ -249,6 +251,7 @@ def backup(
             log_level,
             skip_templates,
             force,
+            verify=verify,
             **resolve_connection_options(cfg, host, use_wifi, wifi_host, use_cloud),
         )
     )
@@ -315,6 +318,7 @@ def pdf(
 @add_log_level_option
 @click.option("--skip-templates", is_flag=True, help="Skip backing up template files")
 @click.option("--force-backup", is_flag=True, help="Force backup all files")
+@click.option("--verify", is_flag=True, help="Verify local backup file checksums")
 @click.option("--force-convert", is_flag=True, help="Force convert all notebooks")
 @add_connection_options
 def sync(
@@ -323,6 +327,7 @@ def sync(
     log_level: str,
     skip_templates: bool,
     force_backup: bool,
+    verify: bool,
     force_convert: bool,
     host: Optional[str],
     use_wifi: bool,
@@ -351,6 +356,7 @@ def sync(
             skip_templates,
             force_backup,
             force_convert,
+            verify=verify,
             **resolve_connection_options(cfg, host, use_wifi, wifi_host, use_cloud),
         )
     )
@@ -386,6 +392,7 @@ def sync(
 @click.option("--with-backup", is_flag=True, help="Also run tablet backup before export")
 @click.option("--with-pdf", is_flag=True, help="Also run PDF conversion before export")
 @click.option("--force-backup", is_flag=True, help="Re-download all files when using --with-backup")
+@click.option("--verify", is_flag=True, help="Verify local backup file checksums")
 @click.option("--force-convert", is_flag=True, help="Force convert all notebooks")
 @click.option("--force-export", is_flag=True, help="Re-export all notes even if unchanged")
 @click.option(
@@ -434,6 +441,7 @@ def md(
     with_backup: bool,
     with_pdf: bool,
     force_backup: bool,
+    verify: bool,
     force_convert: bool,
     force_export: bool,
     ai_provider: Optional[str],
@@ -525,6 +533,7 @@ def md(
             page_filter=page,
             tags=tags,
             embed_images=embed_images,
+            verify=verify,
             **resolve_connection_options(cfg, host, use_wifi, wifi_host, use_cloud),
         )
     )
