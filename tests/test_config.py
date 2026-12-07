@@ -47,6 +47,35 @@ def test_local_locks_preserve_per_backup_identity(monkeypatch, tmp_path):
     assert first != get_lock_dir(backup.parent / "different-backup")
 
 
+@pytest.mark.parametrize("stored_password", [None, "current-password"])
+def test_load_config_migrates_legacy_password_without_replacing_keyring(
+    monkeypatch, tmp_path, stored_password
+):
+    from src.backup.credential_store import InMemoryCredentialStore
+    from src.config import load_config
+
+    path = tmp_path / "config.json"
+    path.write_text(
+        json.dumps({"password": "legacy-password", "password_in_keyring": False}),
+        encoding="utf-8",
+    )
+    credentials = InMemoryCredentialStore()
+    service, username = "reMarkableSync", "reMarkable_ssh"
+    if stored_password is not None:
+        credentials.set_password(service, username, stored_password)
+    monkeypatch.setattr("src.config.get_config_path", lambda: path)
+    monkeypatch.setattr(
+        "src.backup.credential_store.create_credential_store", lambda **_: credentials
+    )
+
+    loaded = load_config()
+
+    assert credentials.get_password(service, username) == (stored_password or "legacy-password")
+    assert loaded["password_in_keyring"] is True
+    assert "password" not in loaded
+    assert "password" not in json.loads(path.read_text(encoding="utf-8"))
+
+
 class TestMockConnection:
     """Tests for the mock tablet connection."""
 
