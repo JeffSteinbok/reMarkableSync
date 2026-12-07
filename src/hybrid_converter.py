@@ -21,7 +21,6 @@ import json
 import logging
 import shutil
 import tempfile
-import warnings
 from pathlib import Path
 from typing import Callable, Dict, List, Optional
 
@@ -30,9 +29,6 @@ from .converters import ConverterRegistry, get_default_registry
 from .template_renderer import TemplateRenderer
 from .utils import sanitize_name
 from .utils.notebook_metadata import is_trashed
-
-# Suppress warnings from third-party libraries to reduce output noise
-warnings.filterwarnings("ignore")
 
 
 def _hash_file(path: Path) -> str:
@@ -223,8 +219,8 @@ def merge_pdf_with_template(
         bool: True if merge successful, False otherwise
     """
     try:
-        from PyPDF2 import PdfReader, PdfWriter
-        from PyPDF2.generic import DecodedStreamObject, NameObject
+        from pypdf import PdfReader, PdfWriter
+        from pypdf.generic import ContentStream
 
         if not content_pdf.exists():
             return False
@@ -238,19 +234,25 @@ def merge_pdf_with_template(
             if len(template_reader.pages) > 0:
                 # Get template content stream once
                 template_page = template_reader.pages[0]
-                template_stream = template_page["/Contents"].get_object().get_data()
+                template_contents = template_page.get_contents()
+                template_stream = (
+                    template_contents.get_data() if template_contents is not None else b""
+                )
 
                 for content_page in content_reader.pages:
                     # Prepend template drawing (wrapped in q/Q to isolate
                     # graphics state) before the content stream. This avoids
-                    # PyPDF2's merge_page which can produce corrupt PDFs
+                    # pypdf's merge_page which can produce corrupt PDFs
                     # when combining pages with conflicting font resources.
-                    content_stream = content_page["/Contents"].get_object().get_data()
-                    combined = b"q\n" + template_stream + b"\nQ\n" + content_stream
-                    new_stream = DecodedStreamObject()
+                    content_stream = content_page.get_contents()
+                    if content_stream is None:
+                        writer.add_page(content_page).merge_page(template_page, over=False)
+                        continue
+                    combined = b"q\n" + template_stream + b"\nQ\n" + content_stream.get_data()
+                    new_stream = ContentStream(None, writer)
                     new_stream.set_data(combined)
-                    content_page[NameObject("/Contents")] = new_stream
-                    writer.add_page(content_page)
+                    output_page = writer.add_page(content_page, excluded_keys=("/Contents",))
+                    output_page.replace_contents(new_stream)
             else:
                 # No template pages, just copy content
                 for page in content_reader.pages:
@@ -285,11 +287,11 @@ def merge_pdfs(pdf_files: List[Path], output_file: Path) -> bool:
         bool: True if merge successful, False otherwise
 
     Note:
-        Uses PyPDF2 for PDF manipulation. Creates parent directories
+        Uses pypdf for PDF manipulation. Creates parent directories
         if they don't exist.
     """
     try:
-        from PyPDF2 import PdfReader, PdfWriter
+        from pypdf import PdfReader, PdfWriter
 
         writer = PdfWriter()
 
@@ -687,7 +689,7 @@ def convert_notebook(
                     page_height = None
                     page_width = None
                     try:
-                        from PyPDF2 import PdfReader
+                        from pypdf import PdfReader
 
                         content_reader = PdfReader(str(content_pdf))
                         if content_reader.pages:

@@ -123,15 +123,18 @@ brew install --verbose --debug remarkablesync
 
 ### Updating Python Dependencies
 
-When you update Python dependencies in `requirements.txt`, also update the formula:
+When you update `requirements.txt` or `requirements-build.txt`, refresh
+the constraints shared by Homebrew, executable builds, and CI:
 
-1. Get the new package versions and SHA256s:
-   ```bash
-   pip download <package>==<version>
-   shasum -a 256 <downloaded-file>
-   ```
+```bash
+uv pip compile --universal --python-version 3.11 --no-annotate \
+  requirements.txt requirements-build.txt -o requirements-constraints.txt
+```
 
-2. Update the corresponding `resource` block in the formula
+Use `--upgrade-package PACKAGE` to refresh a particular pin, or `--upgrade` to
+refresh all pins. Run the test suite using the resulting constraints before
+releasing. The resolver currently selects `packaging` 23.2 because `rmscene`,
+installed by `rmc`, requires `packaging>=23,<24`.
 
 ### Updating the Formula Manually
 

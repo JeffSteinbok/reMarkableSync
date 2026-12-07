@@ -14,17 +14,13 @@ if %errorlevel% neq 0 (
     exit /b 1
 )
 
-REM Check if PyInstaller is installed
-pyinstaller --version >nul 2>&1
-if %errorlevel% neq 0 (
-    echo PyInstaller not found. Installing...
-    pip install pyinstaller
-)
-
-REM Install dependencies
-echo.
 echo Installing dependencies...
-pip install -r requirements.txt
+python -m pip install -c requirements-constraints.txt --upgrade pip
+if errorlevel 1 exit /b 1
+python -m pip install -c requirements-constraints.txt pkgconf
+if errorlevel 1 exit /b 1
+python -m pip install -c requirements-constraints.txt --build-constraint requirements-constraints.txt -r requirements.txt pyinstaller
+if errorlevel 1 exit /b 1
 
 REM Clean previous builds
 echo.

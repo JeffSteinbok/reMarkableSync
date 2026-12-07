@@ -9,6 +9,12 @@ from typing import Any, Dict, List
 
 import click
 
+from src.ai.model_defaults import (
+    CLAUDE_MODEL,
+    GEMINI_FLASH_MODEL,
+    GEMINI_MODEL,
+    GITHUB_WIZARD_MODEL,
+)
 from src.config import SYNC_ACTIONS, load_config, save_config
 from src.utils.console import print_warn
 
@@ -453,7 +459,7 @@ def _run_wizard(current, inquirer) -> int:
             # Model selection for GitHub - fetch available models
             from src.ai.github_copilot_provider import get_available_models
 
-            default_model = ai_model if ai_model else "gpt-5-mini"
+            default_model = ai_model if ai_model else GITHUB_WIZARD_MODEL
             models = get_available_models(github_token, vision_only=True) if github_token else []
 
             if models:
@@ -531,7 +537,7 @@ def _run_wizard(current, inquirer) -> int:
                     click.echo("  Skipped. You can set ANTHROPIC_API_KEY env var instead.")
 
             # Model selection for Claude
-            default_model = ai_model if ai_model else "claude-sonnet-4-6"
+            default_model = ai_model if ai_model else CLAUDE_MODEL
             ai_model = (
                 inquirer.text(
                     message="Claude model:",
@@ -587,14 +593,14 @@ def _run_wizard(current, inquirer) -> int:
 
             # Model selection for Google
             model_choices = [
-                {"name": "Gemini 2.5 Flash  (fast, free tier)", "value": "gemini-2.5-flash"},
+                {"name": "Gemini 2.5 Flash  (fast, free tier)", "value": GEMINI_FLASH_MODEL},
                 {
                     "name": "Gemini 2.5 Flash Lite  (fastest, free tier)",
                     "value": "gemini-2.5-flash-lite",
                 },
                 {"name": "Gemini 2.5 Pro  (best quality)", "value": "gemini-2.5-pro"},
             ]
-            default_model = ai_model if ai_model else "gemini-2.5-flash"
+            default_model = ai_model if ai_model else GEMINI_MODEL
             ai_model = inquirer.select(
                 message="Gemini model:",
                 choices=model_choices,
