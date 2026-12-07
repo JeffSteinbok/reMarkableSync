@@ -15,7 +15,6 @@ Output structure (inside the output directory)::
                 ...
 """
 
-import hashlib
 import json
 import logging
 import tempfile
@@ -28,7 +27,6 @@ import yaml
 
 from .ocr.ocr_engine import OCREngine
 from .utils import sanitize_name
-from .utils.name_registry import NameRegistry
 from .utils.output_paths import NotebookOutputPaths, notebook_output_stem
 
 # ---------------------------------------------------------------------------
@@ -46,15 +44,6 @@ class _FrontmatterDumper(yaml.SafeDumper):
 
 
 _FrontmatterDumper.add_representer(str, _FrontmatterDumper.represent_str)
-
-
-def _file_hash(path: Path) -> str:
-    """Return the MD5 hex-digest of *path*."""
-    h = hashlib.md5()
-    with open(path, "rb") as fh:
-        for chunk in iter(lambda: fh.read(65536), b""):
-            h.update(chunk)
-    return h.hexdigest()
 
 
 # ---------------------------------------------------------------------------
@@ -77,14 +66,12 @@ class MarkdownExporter:
         ocr_engine: Optional[OCREngine] = None,
         tags: Optional[List[str]] = None,
         embed_images: bool = True,
-        registry: Optional[NameRegistry] = None,
     ):
         self.output_dir = output_dir
         self.backup_dir = backup_dir
         self.ocr_engine = ocr_engine
         self.tags = tags or ["remarkable"]
         self.embed_images = embed_images
-        self.registry = registry
         self.failed_pages = 0
 
         self.output_dir.mkdir(parents=True, exist_ok=True)
@@ -108,44 +95,6 @@ class MarkdownExporter:
             return page_ids if page_ids else None
         except Exception:
             return None
-
-    # ------------------------------------------------------------------
-    # Page image export
-    # ------------------------------------------------------------------
-
-    def _export_page_images(
-        self,
-        pdf_path: Path,
-        images_dir: Path,
-    ) -> List[Path]:
-        """Rasterise PDF pages and copy them into *images_dir/_images/*.
-
-        Returns a list of paths suitable for embedded image links.
-        """
-        if not self.embed_images:
-            return []
-        if not pdf_path.exists():
-            return []
-
-        target_dir = images_dir / "_images"
-        target_dir.mkdir(parents=True, exist_ok=True)
-
-        try:
-            from pdf2image import convert_from_path  # type: ignore
-
-            pages = convert_from_path(str(pdf_path), dpi=150)
-            image_paths: List[Path] = []
-            for idx, page in enumerate(pages, start=1):
-                dest = target_dir / f"page_{idx:03d}.png"
-                page.save(str(dest), "PNG")
-                image_paths.append(dest)
-            return image_paths
-        except ImportError:
-            logging.debug("pdf2image not available – skipping page image export")
-        except Exception as exc:  # noqa: BLE001
-            logging.warning("Failed to export page images from %s: %s", pdf_path.name, exc)
-
-        return []
 
     # ------------------------------------------------------------------
     # Markdown building
