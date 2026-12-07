@@ -377,7 +377,7 @@ def sync(
 @add_log_level_option
 @click.option("--with-backup", is_flag=True, help="Also run tablet backup before export")
 @click.option("--with-pdf", is_flag=True, help="Also run PDF conversion before export")
-@click.option("--force-backup", is_flag=True, help="Force full backup")
+@click.option("--force-backup", is_flag=True, help="Re-download all files when using --with-backup")
 @click.option("--force-convert", is_flag=True, help="Force convert all notebooks")
 @click.option("--force-export", is_flag=True, help="Re-export all notes even if unchanged")
 @click.option(
@@ -397,11 +397,12 @@ def sync(
     help="AI API key (falls back to config / env-vars)",
 )
 @click.option(
+    "--ai-ocr/--no-ai-ocr",
     "--use-ai-ocr",
-    is_flag=True,
+    "use_ai_ocr",
     default=True,
     show_default=True,
-    help="Use AI vision for handwriting recognition (requires --ai-provider)",
+    help="Use the configured AI provider for handwriting recognition",
 )
 @click.option("--notebook", "-n", type=str, help="Export only this notebook (by name or UUID)")
 @click.option("--page", type=int, help="Export only this page number (requires --notebook)")
@@ -479,7 +480,7 @@ def md(
         ai_provider = cfg.get("ai_provider", "github")
     if not ai_model:
         ai_model = cfg.get("ai_model", "")
-    if not ai_api_key:
+    if use_ai_ocr and not ai_api_key:
         from src.keyring_store import (
             KEY_CLAUDE_API_KEY,
             KEY_GITHUB_TOKEN,

@@ -5,6 +5,8 @@ Uses the fake_tablet fixture to test backup operations without a real tablet.
 """
 
 import json
+from collections import Counter
+from unittest.mock import patch
 
 import pytest
 
@@ -349,6 +351,26 @@ class TestReMarkableBackupDoBackup:
         # Connection should be disconnected after backup
         assert mock_conn._connected is False
 
+    def test_force_downloads_all_up_to_date_notebook_files(self, tmp_path):
+        connection = MockConnection()
+        backup = ReMarkableBackup(
+            backup_dir=tmp_path, connection=connection, config={"folders": []}
+        )
+        connection.connect()
+        expected = Counter(
+            item["path"] for item in connection.list_files(backup.remote_xochitl_dir)
+        )
+        connection.disconnect()
+        assert expected
+
+        assert backup.run_backup(backup_templates=False)[0]
+        with patch.object(connection, "get", wraps=connection.get) as download:
+            assert backup.run_backup(backup_templates=False)[0]
+            download.assert_not_called()
+            assert backup.run_backup(backup_templates=False, force=True)[0]
+
+        assert Counter(call.args[0] for call in download.call_args_list) == expected
+
 
 class TestBackupErrorPaths:
     """Tests for error handling in backup operations."""
@@ -552,6 +574,16 @@ class TestTemplateBackup:
         backup_templates = tmp_path / "backup" / "Templates"
         assert (backup_templates / "template1.png").exists()
         assert (backup_templates / "template2.svg").exists()
+
+        with patch.object(mock_conn, "get", wraps=mock_conn.get) as download:
+            assert backup.run_backup()[0]
+            download.assert_not_called()
+            assert backup.run_backup(force=True)[0]
+
+        assert {call.args[0] for call in download.call_args_list} == {
+            f"{backup.remote_templates_dir}/template1.png",
+            f"{backup.remote_templates_dir}/template2.svg",
+        }
 
     def test_do_backup_templates_empty(self, tmp_path):
         """_do_backup_templates handles empty templates dir."""
