@@ -19,12 +19,13 @@ from .base_provider import (
     BaseAIProvider,
     get_transcription_prompt,
 )
+from .model_defaults import GEMINI_MODEL
 
 
 class GoogleProvider(BaseAIProvider):
     """AI provider backed by Google Gemini (vision + text models)."""
 
-    DEFAULT_MODEL = "gemini-2.5-flash"
+    DEFAULT_MODEL = GEMINI_MODEL
 
     def __init__(self, api_key: str = "", model: str = ""):
         """Initialise the Google provider.
@@ -32,7 +33,7 @@ class GoogleProvider(BaseAIProvider):
         Args:
             api_key: Google AI API key.  Falls back to the ``GOOGLE_API_KEY``
                 environment variable when empty.
-            model: Gemini model identifier.  Defaults to ``gemini-2.5-flash``.
+            model: Gemini model identifier.  Defaults to the provider's configured default.
         """
         self.api_key = api_key or os.environ.get("GOOGLE_API_KEY", "")
         self.model = model or self.DEFAULT_MODEL

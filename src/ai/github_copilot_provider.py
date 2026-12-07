@@ -24,6 +24,7 @@ from .base_provider import (
     get_transcription_prompt,
     parse_retry_after,
 )
+from .model_defaults import GITHUB_COPILOT_MODEL
 
 # Token exchange endpoint and headers
 COPILOT_TOKEN_URL = "https://api.github.com/copilot_internal/v2/token"
@@ -60,7 +61,7 @@ class GitHubCopilotProvider(BaseAIProvider):
     calls the Copilot API using the OpenAI SDK.
     """
 
-    DEFAULT_MODEL = "claude-sonnet-4.5"
+    DEFAULT_MODEL = GITHUB_COPILOT_MODEL
 
     def __init__(self, api_key: str = "", model: str = "", **kwargs):
         """Initialise the GitHub Copilot provider.
@@ -68,7 +69,7 @@ class GitHubCopilotProvider(BaseAIProvider):
         Args:
             api_key: GitHub OAuth token (from device flow with Copilot client ID).
                      Falls back to GITHUB_TOKEN env var.
-            model: Model identifier. Defaults to claude-sonnet-4.5.
+            model: Model identifier. Defaults to the provider's configured default.
             **kwargs: Ignored (for compatibility).
         """
         import os
