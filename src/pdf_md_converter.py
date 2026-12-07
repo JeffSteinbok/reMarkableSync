@@ -19,6 +19,7 @@ import hashlib
 import json
 import logging
 import tempfile
+from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple
@@ -47,6 +48,11 @@ def _file_hash(path: Path) -> str:
 # ---------------------------------------------------------------------------
 # Markdown exporter
 # ---------------------------------------------------------------------------
+
+
+@dataclass
+class _OCRState:
+    rate_limited: bool = False
 
 
 class MarkdownExporter:
@@ -391,6 +397,8 @@ class MarkdownExporter:
         page_filter: Optional[int] = None,
         on_page_exported: Optional[Callable[[str], None]] = None,
         output_stem: Optional[Path] = None,
+        *,
+        _ocr_state: Optional[_OCRState] = None,
     ) -> Optional[Path]:
         """Export a notebook as a folder with one Markdown file per page.
 
@@ -407,6 +415,7 @@ class MarkdownExporter:
                 are always re-exported regardless of hash state.
             page_filter: One-based page number to export from a per-page PDF list.
             output_stem: Preallocated notebook directory relative to the output root.
+            _ocr_state: OCR state shared by notebooks in one batch export.
 
         Returns:
             Path to the notebook folder, or *None* on failure.
@@ -447,10 +456,10 @@ class MarkdownExporter:
         total_pages = len(page_pdfs) if page_pdfs else len(pages_to_process)
         notes_by_id, legacy_positions = self._index_page_notes(notebook_dir, uuid)
         failed_before = self.failed_pages
+        ocr_state = _ocr_state if _ocr_state is not None else _OCRState()
 
         with tempfile.TemporaryDirectory(prefix="rs_md_") as tmp_str:
             tmp_dir = Path(tmp_str)
-            rate_limited = False
 
             for pg_idx, pg_pdf, page_id in pages_to_process:
                 existing_notes = notes_by_id.get(page_id, {}) if page_id else {}
@@ -511,8 +520,8 @@ class MarkdownExporter:
 
                 # OCR this page
                 page_text = ""
-                ocr_failed = rate_limited
-                if self.ocr_engine and not rate_limited:
+                ocr_failed = ocr_state.rate_limited
+                if self.ocr_engine and not ocr_state.rate_limited:
                     from src.ai.base_provider import AIProviderError, AIRateLimitError
                     from src.utils.console import print_error, print_warn
 
@@ -538,7 +547,7 @@ class MarkdownExporter:
                                 f"  WRN - Rate limited — retry in ~{wait_min} min. "
                                 f"Skipping OCR for remaining pages."
                             )
-                            rate_limited = True
+                            ocr_state.rate_limited = True
                             ocr_failed = True
                         except AIProviderError as exc:
                             logging.error("OCR failed for '%s' page %d: %s", name, pg_idx, exc)
@@ -666,6 +675,7 @@ class MarkdownExporter:
                 total_ocr_pages += count
 
         ocr_counter = [0]
+        ocr_state = _OCRState()
 
         with create_progress("Exporting") as progress:
             task = progress.add_task("Exporting", total=total_pages)
@@ -739,6 +749,7 @@ class MarkdownExporter:
                     page_filter=page_filter,
                     on_page_exported=_page_exported if on_page_exported is not None else None,
                     output_stem=note_paths[notebook["uuid"]],
+                    _ocr_state=ocr_state,
                 )
                 # Ensure we advance the full count even if pages were fewer
                 remaining = nb_pages - (nb_pages if result else 0)

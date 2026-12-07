@@ -8,9 +8,40 @@ from unittest.mock import MagicMock, patch
 import pytest
 import yaml
 
+from src.ai.base_provider import AIRateLimitError
 from src.hybrid_converter import find_notebooks
 from src.pdf_md_converter import MarkdownExporter, _file_hash
 from src.utils import sanitize_name
+
+
+def test_export_all_defers_remaining_notebooks_until_next_run(tmp_path):
+    notebooks = [_make_notebook("First", "first"), _make_notebook("Second", "second")]
+    pages = {"first": [tmp_path / "a.pdf", tmp_path / "b.pdf"], "second": [tmp_path / "c.pdf"]}
+    for pdfs in pages.values():
+        for pdf in pdfs:
+            _write_dummy_pdf(pdf)
+    ocr = MagicMock()
+    ocr.pdf_to_images.return_value = [tmp_path / "image.png"]
+    transcribe = ocr.ai_provider.transcribe_handwriting
+    transcribe.side_effect = AIRateLimitError("Too many requests", retry_after=60)
+    exporter = MarkdownExporter(tmp_path / "out", tmp_path, ocr_engine=ocr, embed_images=False)
+    checkpoint = MagicMock()
+
+    result = exporter.export_all(
+        notebooks, tmp_path, converted_pages=pages, on_page_exported=checkpoint
+    )
+
+    assert result == (0, 2, [])
+    transcribe.assert_called_once()
+    assert exporter.failed_pages == 3
+    checkpoint.assert_not_called()
+
+    transcribe.reset_mock(side_effect=True)
+    transcribe.return_value = ""
+    exported, skipped, _ = exporter.export_all(notebooks, tmp_path, converted_pages=pages)
+
+    assert (exported, skipped) == (2, 0)
+    assert transcribe.call_count == 3
 
 
 def test_page_frontmatter_round_trips_and_reexport_replaces_note(tmp_path):
