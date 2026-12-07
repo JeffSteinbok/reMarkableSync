@@ -8,29 +8,8 @@ from ..rm_pdf_converter import run_conversion
 from ..utils.logging import setup_logging
 
 
-def _resolve_backup_dir(backup_dir: Path) -> Path:
-    """Resolve backup directory using config when CLI default path is missing."""
-    if backup_dir.exists():
-        return backup_dir
-
-    default_cli_backup_dir = Path("./remarkable_backup").absolute()
-    if backup_dir.expanduser().absolute() != default_cli_backup_dir:
-        return backup_dir
-
-    from ..config import load_config
-
-    configured_backup_dir = str(load_config().get("backup_dir", "")).strip()
-    if configured_backup_dir:
-        candidate = Path(configured_backup_dir).expanduser()
-        candidate.mkdir(parents=True, exist_ok=True)
-        print(f"Using configured backup directory: {candidate}")
-        return candidate
-
-    return backup_dir
-
-
 def run_convert_command(
-    backup_dir: Path,
+    backup_dir: Optional[Path],
     output_dir: Optional[Path],
     log_level: str,
     force_all: bool,
@@ -50,11 +29,15 @@ def run_convert_command(
     Returns:
         Exit code (0 for success, 1 for failure)
     """
-    from ..config import get_log_dir
+    from ..config import get_log_dir, load_config, resolve_backup_dir
 
     log_dir = get_log_dir()
     setup_logging(log_level, log_dir=log_dir)
-    backup_dir = _resolve_backup_dir(backup_dir)
+    config = load_config()
+    configured_backup = backup_dir is None and config.get("backup_dir")
+    backup_dir = resolve_backup_dir(backup_dir, config)
+    if configured_backup:
+        backup_dir.mkdir(parents=True, exist_ok=True)
 
     if not backup_dir.exists():
         print(f"[ERROR] Backup directory not found: {backup_dir}")
@@ -62,14 +45,11 @@ def run_convert_command(
 
     # Set default output directory from config
     if not output_dir:
-        from ..config import load_config
-
-        config = load_config()
         pdf_dir = config.get("pdf_dir", "")
         if pdf_dir:
             output_dir = Path(pdf_dir)
         else:
-            print("[ERROR] No PDF directory configured. Run 'remarkablesync config' first.")
+            print("[ERROR] No PDF directory configured. Use -o or run: reMarkableSync config")
             return 1
 
     print("reMarkable PDF Converter")

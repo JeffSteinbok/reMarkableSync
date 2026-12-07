@@ -133,6 +133,13 @@ SYNC_ACTIONS = [
 ]
 
 
+def resolve_backup_dir(backup_dir: Path | None, config: Dict[str, Any]) -> Path:
+    """Resolve the command-line backup directory or its saved default."""
+    if backup_dir is not None:
+        return backup_dir
+    return Path(config.get("backup_dir") or "./remarkable_backup").expanduser()
+
+
 def load_config() -> Dict[str, Any]:
     """Load config from disk, returning defaults if file doesn't exist.
 
@@ -257,6 +264,9 @@ def check_config_version() -> tuple[bool, str]:
         Tuple of (is_valid, message). If is_valid is False, user should
         re-run the config command.
     """
+    if not get_config_path().exists():
+        return False, "No configuration found. Please run: reMarkableSync config"
+
     config = load_config()
     config_version = config.get("config_version", "0.0.0")
 
@@ -267,6 +277,6 @@ def check_config_version() -> tuple[bool, str]:
         return False, (
             f"Your configuration (v{config_version}) is outdated.\n"
             f"This version requires config v{MIN_CONFIG_VERSION} or newer.\n"
-            f"Please run: remarkablesync config"
+            "Please run: reMarkableSync config"
         )
     return True, ""

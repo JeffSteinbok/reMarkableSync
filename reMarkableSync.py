@@ -46,8 +46,6 @@ _LOG_LEVELS = [e.value for e in LogLevel]
 _connection_options = [
     click.option(
         "--host",
-        default=USB_HOST,
-        show_default=True,
         help="Tablet USB IP address or hostname.",
     ),
     click.option(
@@ -58,7 +56,6 @@ _connection_options = [
     ),
     click.option(
         "--wifi-host",
-        default="",
         help="Tablet Wi-Fi IP address or hostname (auto-discovered when empty).",
     ),
     click.option(
@@ -88,6 +85,20 @@ def add_log_level_option(func):
         help="Console log verbosity.",
     )(func)
     return func
+
+
+def resolve_connection_options(cfg, host, use_wifi, wifi_host, use_cloud):
+    """Use an explicit connection mode before applying saved defaults."""
+    if not use_cloud and not use_wifi and host is None:
+        mode = cfg.get("connection_mode", "usb")
+        use_wifi = mode == "wifi"
+        use_cloud = mode == "cloud"
+    return {
+        "host": USB_HOST if host is None else host,
+        "use_wifi": use_wifi,
+        "use_cloud": use_cloud,
+        "wifi_host": cfg.get("wifi_host", "") if wifi_host is None else wifi_host,
+    }
 
 
 def print_header():
@@ -132,14 +143,14 @@ def check_config_compatibility() -> bool:
     """Check if config is compatible with this version.
 
     Returns True if OK, False if user needs to re-run config.
-    Prints an error message if config is outdated.
+    Prints guidance if config is missing or outdated.
     """
     from src.config import check_config_version
 
     is_valid, message = check_config_version()
     if not is_valid:
         click.echo()
-        click.secho("[CONFIG OUTDATED]", fg="yellow", bold=True)
+        click.secho("[CONFIG]", fg="yellow", bold=True)
         click.echo(message)
         click.echo()
         return False
@@ -197,7 +208,6 @@ def cli(ctx, log_level):
     "--backup-dir",
     "-d",
     type=click.Path(path_type=Path),
-    default=Path("./remarkable_backup"),
     help="Directory to store backup files",
 )
 @click.option(
@@ -211,14 +221,14 @@ def cli(ctx, log_level):
 @click.option("--force", "-f", is_flag=True, help="Force backup all files (ignore sync status)")
 @add_connection_options
 def backup(
-    backup_dir: Path,
+    backup_dir: Optional[Path],
     password: Optional[str],
     log_level: str,
     skip_templates: bool,
     force: bool,
-    host: str,
+    host: Optional[str],
     use_wifi: bool,
-    wifi_host: str,
+    wifi_host: Optional[str],
     use_cloud: bool,
 ):
     """Backup files from reMarkable tablet via USB or Wi-Fi.
@@ -228,18 +238,18 @@ def backup(
     specified.
     """
     from src.commands.backup_command import run_backup_command
+    from src.config import load_config, resolve_backup_dir
+
+    cfg = load_config()
 
     sys.exit(
         run_backup_command(
-            backup_dir,
+            resolve_backup_dir(backup_dir, cfg),
             password,
             log_level,
             skip_templates,
             force,
-            host=host,
-            use_wifi=use_wifi,
-            use_cloud=use_cloud,
-            wifi_host=wifi_host,
+            **resolve_connection_options(cfg, host, use_wifi, wifi_host, use_cloud),
         )
     )
 
@@ -254,21 +264,20 @@ def backup(
     "--backup-dir",
     "-d",
     type=click.Path(path_type=Path),
-    default=Path("./remarkable_backup"),
     help="Directory containing reMarkable backup files",
 )
 @click.option(
     "--output-dir",
     "-o",
     type=click.Path(path_type=Path),
-    help="Directory to save PDF files (default: backup_dir/pdfs_final)",
+    help="Directory to save PDF files (defaults to the saved PDF directory)",
 )
 @add_log_level_option
 @click.option("--force-all", "-f", is_flag=True, help="Convert all notebooks (ignore sync status)")
 @click.option("--sample", "-s", type=int, help="Convert only first N notebooks (for testing)")
 @click.option("--notebook", "-n", type=str, help="Convert only this notebook (by UUID or name)")
 def pdf(
-    backup_dir: Path,
+    backup_dir: Optional[Path],
     output_dir: Optional[Path],
     log_level: str,
     force_all: bool,
@@ -295,7 +304,6 @@ def pdf(
     "--backup-dir",
     "-d",
     type=click.Path(path_type=Path),
-    default=Path("./remarkable_backup"),
     help="Directory to store backup files",
 )
 @click.option(
@@ -310,15 +318,15 @@ def pdf(
 @click.option("--force-convert", is_flag=True, help="Force convert all notebooks")
 @add_connection_options
 def sync(
-    backup_dir: Path,
+    backup_dir: Optional[Path],
     password: Optional[str],
     log_level: str,
     skip_templates: bool,
     force_backup: bool,
     force_convert: bool,
-    host: str,
+    host: Optional[str],
     use_wifi: bool,
-    wifi_host: str,
+    wifi_host: Optional[str],
     use_cloud: bool,
 ):
     """Backup and convert in one command (default workflow).
@@ -331,19 +339,19 @@ def sync(
         sys.exit(1)
 
     from src.commands.sync_command import run_sync_command
+    from src.config import load_config, resolve_backup_dir
+
+    cfg = load_config()
 
     sys.exit(
         run_sync_command(
-            backup_dir,
+            resolve_backup_dir(backup_dir, cfg),
             password,
             log_level,
             skip_templates,
             force_backup,
             force_convert,
-            host=host,
-            use_wifi=use_wifi,
-            use_cloud=use_cloud,
-            wifi_host=wifi_host,
+            **resolve_connection_options(cfg, host, use_wifi, wifi_host, use_cloud),
         )
     )
 
@@ -436,9 +444,9 @@ def md(
     page: Optional[int],
     tags: str,
     embed_images: bool,
-    host: str,
+    host: Optional[str],
     use_wifi: bool,
-    wifi_host: str,
+    wifi_host: Optional[str],
     use_cloud: bool,
 ):
     """Export existing PDFs to Markdown with optional AI OCR.
@@ -462,19 +470,18 @@ def md(
         sys.exit(1)
 
     from src.commands.pipeline import run_pipeline
-    from src.config import load_config
+    from src.config import load_config, resolve_backup_dir
 
     cfg = load_config()
 
-    # Apply config defaults where CLI didn't provide a value
-    if backup_dir is None:
-        backup_dir = Path(cfg.get("backup_dir", "./remarkable_backup"))
-    output_dir = vault_dir or Path(cfg.get("output_dir", ""))
-    if not str(output_dir):
+    saved_output_dir = cfg.get("output_dir")
+    if vault_dir is None and not saved_output_dir:
         click.echo(
-            "[ERROR] No output directory specified. Use -V or run: python RemarkableSync.py config"
+            "[ERROR] No output directory specified. Use -V or run: reMarkableSync config",
+            err=True,
         )
         sys.exit(1)
+    output_dir = vault_dir if vault_dir is not None else Path(saved_output_dir)
 
     if ai_provider is None:
         ai_provider = cfg.get("ai_provider", "github")
@@ -498,17 +505,9 @@ def md(
     if embed_images is None:
         embed_images = cfg.get("embed_images", True)
 
-    # Connection defaults from config
-    cfg_conn = cfg.get("connection_mode", "usb")
-    if not use_cloud and cfg_conn == "cloud":
-        use_cloud = True
-    if not use_wifi and cfg_conn == "wifi":
-        use_wifi = True
-    if not wifi_host:
-        wifi_host = cfg.get("wifi_host", "")
     sys.exit(
         run_pipeline(
-            backup_dir=backup_dir,
+            backup_dir=resolve_backup_dir(backup_dir, cfg),
             output_dir=output_dir,
             password=password,
             log_level=log_level,
@@ -525,10 +524,7 @@ def md(
             page_filter=page,
             tags=tags,
             embed_images=embed_images,
-            host=host,
-            use_wifi=use_wifi,
-            use_cloud=use_cloud,
-            wifi_host=wifi_host,
+            **resolve_connection_options(cfg, host, use_wifi, wifi_host, use_cloud),
         )
     )
 
@@ -844,9 +840,9 @@ def watch(
     systray: bool,
     foreground: bool,
     log_level: str,
-    host: str,
+    host: Optional[str],
     use_wifi: bool,
-    wifi_host: str,
+    wifi_host: Optional[str],
     use_cloud: bool,
 ):
     """Run periodic sync in the background with a status icon.
@@ -859,7 +855,7 @@ def watch(
     Use --foreground to keep it attached.
     """
     from src.commands.watch_command import INTERVAL_CHOICES, run_watch_command
-    from src.config import get_lock_dir, load_config, save_config
+    from src.config import get_lock_dir, load_config, resolve_backup_dir, save_config
 
     cfg = load_config()
 
@@ -903,7 +899,7 @@ def watch(
     # Detach to background unless --foreground
     if not foreground:
         # Check if already running before spawning
-        backup_dir = Path(cfg.get("backup_dir", "./remarkable_backup"))
+        backup_dir = resolve_backup_dir(None, cfg)
         from src.commands.watch_command import FileLock
 
         process_lock_path = get_lock_dir(backup_dir) / ".remarkable_watch_process.lock"
@@ -923,31 +919,22 @@ def watch(
     # the tray "Open" menu items. The actual sync parameters are reloaded
     # fresh on every cycle (see run_once below) so config edits take effect
     # without restarting the watcher.
-    backup_dir = Path(cfg.get("backup_dir", "./remarkable_backup"))
+    backup_dir = resolve_backup_dir(None, cfg)
     output_dir_str = cfg.get("output_dir", "")
     output_dir = Path(output_dir_str) if output_dir_str else None
     mode = "md" if ("ocr" in cfg.get("sync_actions", ["backup", "pdf"]) and output_dir) else "sync"
-
-    # CLI flags act as overrides; everything else is read from config per cycle.
-    cli_use_wifi = use_wifi
-    cli_use_cloud = use_cloud
-    cli_wifi_host = wifi_host
 
     from src.keyring_store import KEY_CLAUDE_API_KEY, KEY_GITHUB_TOKEN, get_secret
 
     def run_once() -> int:
         # Reload config each cycle so edits apply without restarting watch.
         c = load_config()
-        bdir = Path(c.get("backup_dir", "./remarkable_backup"))
+        bdir = resolve_backup_dir(None, c)
         out_str = c.get("output_dir", "")
         odir = Path(out_str) if out_str else None
         sync_actions = c.get("sync_actions", ["backup", "pdf"])
 
-        eff_use_wifi = cli_use_wifi
-        eff_use_cloud = cli_use_cloud or c.get("connection_mode", "usb") == "cloud"
-        if not eff_use_wifi and c.get("connection_mode", "usb") == "wifi":
-            eff_use_wifi = True
-        eff_wifi_host = cli_wifi_host or c.get("wifi_host", "")
+        connection_options = resolve_connection_options(c, host, use_wifi, wifi_host, use_cloud)
 
         ai_provider = c.get("ai_provider", "")
         if ai_provider == "claude":
@@ -973,10 +960,7 @@ def watch(
                 use_ai_ocr=True,
                 tags=tags,
                 embed_images=c.get("embed_images", True),
-                host=host,
-                use_wifi=eff_use_wifi,
-                use_cloud=eff_use_cloud,
-                wifi_host=eff_wifi_host,
+                **connection_options,
             )
 
         from src.commands.sync_command import run_sync_command
@@ -988,10 +972,7 @@ def watch(
             force_backup=False,
             force_convert=False,
             watch=True,
-            host=host,
-            use_wifi=eff_use_wifi,
-            use_cloud=eff_use_cloud,
-            wifi_host=eff_wifi_host,
+            **connection_options,
         )
 
     def _get_interval_secs() -> int:
@@ -1124,11 +1105,9 @@ def main():
     """Entry point for the application.
 
     When no subcommand is given, reads saved config to determine what to run:
-    - If 'ocr' is in sync_actions -> obsidian-sync
+    - If 'ocr' is in sync_actions -> md
     - Otherwise -> sync (backup + convert)
 
-    Config-based defaults (backup_dir, output_dir, connection, etc.) are
-    injected as CLI args so the subcommand sees them.
     """
     known_commands = {
         "backup",
@@ -1148,46 +1127,15 @@ def main():
         from src.config import get_config_path, load_config
 
         if not get_config_path().exists():
-            script_name = Path(sys.argv[0]).name or "reMarkableSync.py"
             click.echo("[ERROR] No configuration found.", err=True)
-            click.echo(f"Run: python {script_name} config", err=True)
+            click.echo("Run: reMarkableSync config", err=True)
             sys.exit(1)
 
         cfg = load_config()
-        actions = cfg.get("sync_actions", [])
-        extra_args: list[str] = []
-
-        # Connection settings
-        conn = cfg.get("connection_mode", "usb")
-        if conn == "wifi":
-            extra_args.append("--wifi")
-            wifi_host = cfg.get("wifi_host", "")
-            if wifi_host:
-                extra_args.extend(["--wifi-host", wifi_host])
-        elif conn == "cloud":
-            extra_args.append("--cloud")
-
-        # Backup directory
-        backup_dir = cfg.get("backup_dir", "")
-        if backup_dir:
-            extra_args.extend(["-d", backup_dir])
-
-        if "ocr" in actions:
-            # Full pipeline: backup -> convert -> OCR -> Markdown export
-            output_dir = cfg.get("output_dir", "")
-            if not output_dir:
-                print("[ERROR] Markdown export is enabled but no output directory is configured.")
-                print("Run: python RemarkableSync.py config")
-                sys.exit(1)
-            extra_args.extend(["-V", output_dir])
-
-            ai_provider = cfg.get("ai_provider", "github")
-            if ai_provider:
-                extra_args.extend(["--ai-provider", ai_provider])
-
-            sys.argv[1:1] = ["md", "--with-backup", "--with-pdf"] + extra_args
+        if "ocr" in cfg.get("sync_actions", []):
+            sys.argv[1:1] = ["md", "--with-backup", "--with-pdf"]
         else:
-            sys.argv[1:1] = ["sync"] + extra_args
+            sys.argv[1:1] = ["sync"]
 
     cli()
 

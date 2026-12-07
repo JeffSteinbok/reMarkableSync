@@ -36,7 +36,7 @@ def run_backup_command(
     Returns:
         Exit code (0 for success, 1 for failure)
     """
-    from ..config import get_log_dir
+    from ..config import get_log_dir, load_config
 
     log_dir = get_log_dir()
     setup_logging(log_level, log_dir=log_dir)
@@ -57,6 +57,7 @@ def run_backup_command(
     if force:
         print("Force mode: All files will be backed up")
 
+    config = load_config()
     backup_tool = ReMarkableBackup(
         backup_dir,
         password=password,
@@ -64,6 +65,8 @@ def run_backup_command(
         use_wifi=use_wifi,
         use_cloud=use_cloud,
         wifi_host=wifi_host,
+        pre_sync_command=config.get("pre_sync_command", "").strip(),
+        post_sync_command=config.get("post_sync_command", "").strip(),
     )
 
     try:
