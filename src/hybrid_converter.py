@@ -220,7 +220,7 @@ def merge_pdf_with_template(
     """
     try:
         from pypdf import PdfReader, PdfWriter
-        from pypdf.generic import DecodedStreamObject
+        from pypdf.generic import ContentStream
 
         if not content_pdf.exists():
             return False
@@ -249,7 +249,7 @@ def merge_pdf_with_template(
                         writer.add_page(content_page).merge_page(template_page, over=False)
                         continue
                     combined = b"q\n" + template_stream + b"\nQ\n" + content_stream.get_data()
-                    new_stream = DecodedStreamObject()
+                    new_stream = ContentStream(None, writer)
                     new_stream.set_data(combined)
                     output_page = writer.add_page(content_page, excluded_keys=("/Contents",))
                     output_page.replace_contents(new_stream)
