@@ -612,9 +612,23 @@ class _WatchTray:
     def _rebuild_icon_menu(self):
         if not self._icon:
             return
+        self._on_icon_thread(self._update_icon_menu)
+
+    @staticmethod
+    def _on_icon_thread(callback: Callable[[], None]) -> None:
+        if sys.platform == "darwin" and threading.current_thread() is not threading.main_thread():
+            from PyObjCTools import AppHelper
+
+            AppHelper.callAfter(callback)
+        else:
+            callback()
+
+    def _update_icon_menu(self) -> None:
+        if not self._icon:
+            return
         try:
+            # pystray refreshes the native menu when this property is assigned.
             self._icon.menu = self._build_menu()
-            self._icon.update_menu()
         except Exception:
             pass
 
@@ -679,6 +693,11 @@ class _WatchTray:
         if icon_image is not None:
             icon_image.setTemplate_(True)
 
+    def _show_icon(self) -> None:
+        if self._icon:
+            self._icon.visible = True
+            self.apply_platform_icon_style()
+
     def set_status(
         self,
         status: str,
@@ -693,6 +712,13 @@ class _WatchTray:
         if next_sync is not None:
             self._next_sync = next_sync
 
+        if self._icon:
+            self._on_icon_thread(self._update_icon_status)
+        if window := self._status_window:
+            window.update()
+        self._rebuild_icon_menu()
+
+    def _update_icon_status(self) -> None:
         colors = {
             "Idle": "#4A90E2",
             "Running": "#FFD166",
@@ -702,23 +728,23 @@ class _WatchTray:
             "Paused": "#9CA3AF",
             "Stopped": "#9CA3AF",
         }
-        color = colors.get(status, "#4A90E2")
+        color = colors.get(self._status, "#4A90E2")
 
         if self._icon:
             try:
                 self._icon.icon = self._build_icon_image(color)
                 self.apply_platform_icon_style()
-                self._icon.title = f"reMarkableSync - {status}"
+                self._icon.title = f"reMarkableSync - {self._status}"
             except Exception:
                 pass
-
-        if window := self._status_window:
-            window.update()
-        self._rebuild_icon_menu()
 
     def stop(self) -> None:
         if window := self._status_window:
             window.close()
+        if self._icon:
+            self._on_icon_thread(self._stop_icon)
+
+    def _stop_icon(self) -> None:
         if self._icon:
             try:
                 self._icon.stop()
@@ -1439,9 +1465,8 @@ def run_watch_command(
     if sys.platform == "darwin" and use_systray:
         result: list[int] = []
 
-        def run_loop(icon: Any) -> None:
-            icon.visible = True
-            tray.apply_platform_icon_style()
+        def run_loop(_icon: Any) -> None:
+            tray._on_icon_thread(tray._show_icon)
             result.append(_run_watch_loop(*loop_args))
 
         if tray.run(run_loop):

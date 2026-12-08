@@ -100,6 +100,11 @@ spaces. The Build Executables workflow uploads the disk image as
 certificates. The script marks the points for Developer ID signing and
 notarization (#41). Publishing the DMG in GitHub Releases is tracked in #43.
 
+From a logged-in macOS desktop session, run
+`REMARKABLESYNC_SMOKE_GUI=1 release/build_macos.sh` to also launch the copied
+app with a test configuration and exercise the watch worker's menu refresh
+without connecting to a tablet.
+
 #### Windows Build
 
 1. Clone the repository and navigate to the project directory:
@@ -229,8 +234,8 @@ access to PyPI are unnecessary on the test machine.
 
 The per-user data folder is `~/Library/Application Support/remarkablesync`.
 It holds `config.json`, new logs under `logs/`, and the default backup under
-`backup/`. Custom backup paths stay where configured. Logs written by older
-macOS builds remain under `~/Library/Caches/remarkablesync/logs`. SSH and AI
+`backup/`. Custom backup paths stay where configured. Portable and CLI builds
+continue logging under `~/Library/Caches/remarkablesync/logs`. SSH and AI
 credentials stay in the user's macOS Keychain with the same service names.
 Replacing or removing the bundle leaves these locations and entries intact.
 

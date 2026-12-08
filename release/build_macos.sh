@@ -3,6 +3,7 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
+repo_dir="$PWD"
 export REMARKABLESYNC_BUILD_MACOS_APP=1
 python -m PyInstaller --clean --noconfirm release/reMarkableSync.spec
 
@@ -41,4 +42,7 @@ mounted=false
     executable="./$app/Contents/MacOS/RemarkableSync"
     env -u PYTHONPATH -u PYTHONHOME "$executable" --version
     env -u PYTHONPATH -u PYTHONHOME "$executable" watch --help
+    if [[ "${REMARKABLESYNC_SMOKE_GUI:-0}" == 1 ]]; then
+        python "$repo_dir/release/smoke_macos_app.py" "$executable"
+    fi
 )

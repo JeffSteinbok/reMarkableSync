@@ -2,8 +2,10 @@
 
 import logging
 import sys
+import threading
 from datetime import datetime
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
@@ -320,6 +322,28 @@ def test_macos_icon_uses_template_rendering(monkeypatch):
     tray.apply_platform_icon_style()
 
     image.setTemplate_.assert_called_once_with(True)
+
+
+def test_macos_menu_rebuild_runs_on_main_thread(monkeypatch):
+    monkeypatch.setattr("remarkablesync.commands.watch_command.sys.platform", "darwin")
+    callbacks = []
+    app_helper = SimpleNamespace(callAfter=callbacks.append)
+    monkeypatch.setitem(sys.modules, "PyObjCTools", SimpleNamespace(AppHelper=app_helper))
+    tray = _WatchTray(mode="sync", enabled=True, interval=300)
+    original_menu = object()
+    updated_menu = object()
+    tray._icon = SimpleNamespace(menu=original_menu)
+    tray._build_menu = MagicMock(return_value=updated_menu)
+
+    worker = threading.Thread(target=tray.set_interval, args=(600,))
+    worker.start()
+    worker.join()
+
+    assert tray._icon.menu is original_menu
+    tray._build_menu.assert_not_called()
+    [update_menu] = callbacks
+    update_menu()
+    assert tray._icon.menu is updated_menu
 
 
 def test_macos_icon_removes_logo_background(monkeypatch):

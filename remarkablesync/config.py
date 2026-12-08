@@ -52,7 +52,7 @@ def get_lock_dir(backup_dir: Path) -> Path:
 
 def get_log_dir() -> Path:
     """Return the machine-local log directory."""
-    if platform.system() == "Darwin":
+    if is_macos_app():
         return get_config_dir() / "logs"
     return get_runtime_dir() / "logs"
 
