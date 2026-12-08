@@ -2,8 +2,7 @@
 RemarkableSync configuration management.
 
 Handles loading, saving, and interactive editing of user configuration.
-Config is stored as JSON at ~/.config/remarkablesync/config.json (Linux/macOS)
-or %APPDATA%/remarkablesync/config.json (Windows).
+Config is stored as JSON in the platform-specific application data directory.
 """
 
 import hashlib
@@ -11,6 +10,7 @@ import json
 import logging
 import os
 import platform
+import sys
 from pathlib import Path
 from typing import Any, Dict
 
@@ -52,6 +52,8 @@ def get_lock_dir(backup_dir: Path) -> Path:
 
 def get_log_dir() -> Path:
     """Return the machine-local log directory."""
+    if platform.system() == "Darwin":
+        return get_config_dir() / "logs"
     return get_runtime_dir() / "logs"
 
 
@@ -63,6 +65,18 @@ def get_config_path() -> Path:
 def _default_backup_dir() -> str:
     """Return the default backup directory inside the app data folder."""
     return str(get_config_dir() / "backup")
+
+
+def is_macos_app() -> bool:
+    """Identify the executable inside the native macOS app bundle."""
+    executable_dir = Path(sys.executable).parent
+    return (
+        sys.platform == "darwin"
+        and getattr(sys, "frozen", False)
+        and executable_dir.name == "MacOS"
+        and executable_dir.parent.name == "Contents"
+        and executable_dir.parent.parent.suffix == ".app"
+    )
 
 
 def _default_documents_dir() -> Path:
@@ -141,7 +155,12 @@ def resolve_backup_dir(backup_dir: Path | None, config: Dict[str, Any]) -> Path:
     """Resolve the command-line backup directory or its saved default."""
     if backup_dir is not None:
         return backup_dir
-    return resolve_saved_directory(config.get("backup_dir")) or Path("./remarkable_backup")
+    saved_dir = resolve_saved_directory(config.get("backup_dir"))
+    if saved_dir is not None:
+        return saved_dir
+    if is_macos_app():
+        return Path(_default_backup_dir())
+    return Path("./remarkable_backup")
 
 
 def load_config() -> Dict[str, Any]:

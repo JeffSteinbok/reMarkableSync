@@ -67,9 +67,9 @@ If you prefer to build locally or need custom modifications, follow these instru
 ### Prerequisites
 
 #### For Building on macOS
-- macOS 10.13 or later
-- Python 3.11 or higher installed
-- Xcode Command Line Tools: `xcode-select --install`
+- An Intel or Apple silicon Mac for the architecture you are building
+- Python 3.11 and Xcode Command Line Tools
+- Cairo and pkg-config from Homebrew
 
 #### For Building on Windows
 - Windows 10 or later
@@ -80,25 +80,25 @@ If you prefer to build locally or need custom modifications, follow these instru
 
 #### macOS Build
 
-1. Clone the repository and navigate to the project directory:
-   ```bash
-   git clone https://github.com/JeffSteinbok/RemarkableSync.git
-   cd RemarkableSync
-   ```
+From the repository root on macOS:
 
-2. Install dependencies:
-   ```bash
-   pip install -r requirements.txt
-   pip install pyinstaller
-   ```
+```bash
+brew install cairo pkg-config
+python3.11 -m venv .venv
+source .venv/bin/activate
+python -m pip install -c requirements-constraints.txt --upgrade pip
+python -m pip install -c requirements-constraints.txt \
+  --build-constraint requirements-constraints.txt -r requirements.txt pyinstaller
+release/build_macos.sh
+```
 
-3. Build the executable:
-   ```bash
-   pyinstaller RemarkableSync.spec
-   ```
-
-4. The executable will be created in the `dist/` directory:
-   - `dist/RemarkableSync` or `dist/RemarkableSync.app`
+The script builds `dist/RemarkableSync.app` and
+`dist/reMarkableSync-macOS.dmg` for the build Python's architecture. It mounts
+the image and tests the executable from a copy of the app in a path with
+spaces. The Build Executables workflow uploads the disk image as
+`reMarkableSync-macOS-DMG`. Builds use PyInstaller's ad-hoc signing and need no
+certificates. The script marks the points for Developer ID signing and
+notarization (#41). Publishing the DMG in GitHub Releases is tracked in #43.
 
 #### Windows Build
 
@@ -200,15 +200,43 @@ dist\RemarkableSync.exe sync --help
 
 2. Share the ZIP file with users
 
-#### Option 2: DMG (Recommended)
-1. Create a DMG using Disk Utility or `hdiutil`
-2. Include the executable and README.md
-3. Users can drag the app to their Applications folder
+#### DMG install and upgrade smoke test
 
-**First Run Notice for macOS Users:**
-- When running the app for the first time, macOS may show a security warning
-- Users should go to System Preferences > Security & Privacy
-- Click "Open Anyway" to allow the application to run
+Use a clean macOS test account or VM of the matching architecture. Python and
+access to PyPI are unnecessary on the test machine.
+
+1. Mount the DMG in Finder, drag **RemarkableSync** to **Applications**, and
+   eject the disk image.
+2. Open **RemarkableSync** from Applications. On first launch, choose
+   **Copy Setup Command**, paste the command into Terminal, and complete the
+   setup wizard. Use absolute paths for any custom backup or output folders.
+   You can also run the wizard directly.
+
+   ```bash
+   /Applications/RemarkableSync.app/Contents/MacOS/RemarkableSync config
+   ```
+
+3. Open the app again. In the menu bar, open **Show Status**, change the
+   **Sync Interval**, and try **Sync Now** with a configured tablet. Use
+   **Open Log File** to confirm logging and **Quit** to stop watch mode.
+4. With watch mode stopped, replace the app in Applications with a newer
+   build from its DMG. Open it and verify the saved configuration, log
+   history, and backups. Run a sync that uses a saved credential to confirm
+   it still works. macOS may prompt to authorize the replacement app to
+   access the existing Keychain item.
+5. If enabled, turn off **Run at Startup** in the menu, quit, then move the
+   app to Trash. Confirm your data is still present.
+
+The per-user data folder is `~/Library/Application Support/remarkablesync`.
+It holds `config.json`, new logs under `logs/`, and the default backup under
+`backup/`. Custom backup paths stay where configured. Logs written by older
+macOS builds remain under `~/Library/Caches/remarkablesync/logs`. SSH and AI
+credentials stay in the user's macOS Keychain with the same service names.
+Replacing or removing the bundle leaves these locations and entries intact.
+
+Unsigned test images may be blocked by Gatekeeper when downloaded. Use a
+local build for the installation smoke test until #41 supplies signed and
+notarized artifacts.
 
 ### Windows Distribution
 

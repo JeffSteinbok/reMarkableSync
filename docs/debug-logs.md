@@ -24,7 +24,7 @@ Logs stay outside your backup and export directories so cloud sync is not blocke
 
 | Platform | Default Location |
 |----------|-----------------|
-| macOS    | `~/Library/Caches/remarkablesync/logs/remarkablesync.log` |
+| macOS    | `~/Library/Application Support/remarkablesync/logs/remarkablesync.log` |
 | Windows  | `%LOCALAPPDATA%\remarkablesync\logs\remarkablesync.log` |
 | Linux    | `~/.local/state/remarkablesync/logs/remarkablesync.log` |
 

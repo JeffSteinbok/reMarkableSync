@@ -1,59 +1,44 @@
 #!/bin/bash
-# Build script for creating macOS executables
-# This script builds self-contained executables for macOS using PyInstaller
+# Build the native macOS app and a drag-to-Applications disk image.
+set -euo pipefail
 
-set -e  # Exit on error
+cd "$(dirname "$0")/.."
+export REMARKABLESYNC_BUILD_MACOS_APP=1
+python -m PyInstaller --clean --noconfirm release/reMarkableSync.spec
 
-echo "=================================================="
-echo "RemarkableSync - macOS Build Script"
-echo "=================================================="
-echo ""
+staging_dir="$(mktemp -d)"
+mount_dir="$staging_dir/mounted"
+mounted=false
+cleanup() {
+    if "$mounted"; then
+        hdiutil detach "$mount_dir" || return
+    fi
+    rm -rf "$staging_dir"
+}
+trap cleanup EXIT
 
-echo "Installing dependencies..."
-python3 -m pip install -c requirements-constraints.txt --upgrade pip
-python3 -m pip install -c requirements-constraints.txt --build-constraint requirements-constraints.txt -r requirements.txt pyinstaller
+app="RemarkableSync.app"
+mkdir "$staging_dir/image" "$mount_dir"
+# Sign the app and its nested code here before staging when #41 is implemented.
+ditto "dist/$app" "$staging_dir/image/$app"
+ln -s /Applications "$staging_dir/image/Applications"
+hdiutil create -ov -format UDZO -volname RemarkableSync \
+    -srcfolder "$staging_dir/image" dist/reMarkableSync-macOS.dmg
+# Sign/notarize/staple the disk image here when #41 is implemented.
 
-# Clean previous builds
-echo ""
-echo "Cleaning previous builds..."
-rm -rf build dist
-rm -rf *.app
-
-echo ""
-echo "Building RemarkableBackup..."
-pyinstaller --clean remarkable_backup.spec
-
-echo ""
-echo "Building RemarkableConverter..."
-pyinstaller --clean hybrid_converter.spec
-
-echo ""
-echo "=================================================="
-echo "Build Complete!"
-echo "=================================================="
-echo ""
-echo "Executables created:"
-if [ -d "dist/RemarkableBackup.app" ]; then
-    echo "  - dist/RemarkableBackup.app (macOS app bundle)"
-    echo "    Size: $(du -sh dist/RemarkableBackup.app | cut -f1)"
-fi
-if [ -f "dist/RemarkableBackup" ]; then
-    echo "  - dist/RemarkableBackup (standalone executable)"
-    echo "    Size: $(du -sh dist/RemarkableBackup | cut -f1)"
-fi
-if [ -d "dist/RemarkableConverter.app" ]; then
-    echo "  - dist/RemarkableConverter.app (macOS app bundle)"
-    echo "    Size: $(du -sh dist/RemarkableConverter.app | cut -f1)"
-fi
-if [ -f "dist/RemarkableConverter" ]; then
-    echo "  - dist/RemarkableConverter (standalone executable)"
-    echo "    Size: $(du -sh dist/RemarkableConverter | cut -f1)"
-fi
-
-echo ""
-echo "To distribute:"
-echo "  1. Test the executables: ./dist/RemarkableBackup --help"
-echo "  2. Create a DMG or ZIP file with the executables"
-echo "  3. Share with users"
-echo ""
-echo "Note: Users may need to allow the app in System Preferences > Security & Privacy"
+# Exercise a copy of the app outside the checkout and the mounted image.
+hdiutil attach -readonly -nobrowse -mountpoint "$mount_dir" dist/reMarkableSync-macOS.dmg
+mounted=true
+test "$(readlink "$mount_dir/Applications")" = /Applications
+install_dir="$staging_dir/Test Applications"
+ditto "$mount_dir/$app" "$install_dir/$app"
+hdiutil detach "$mount_dir"
+mounted=false
+(
+    cd "$install_dir"
+    export HOME="$staging_dir/test-home"
+    mkdir "$HOME"
+    executable="./$app/Contents/MacOS/RemarkableSync"
+    env -u PYTHONPATH -u PYTHONHOME "$executable" --version
+    env -u PYTHONPATH -u PYTHONHOME "$executable" watch --help
+)
