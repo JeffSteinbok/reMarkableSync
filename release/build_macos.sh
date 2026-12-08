@@ -4,8 +4,20 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 repo_dir="$PWD"
-export REMARKABLESYNC_BUILD_MACOS_APP=1
-python -m PyInstaller --clean --noconfirm release/reMarkableSync.spec
+case "${1:-}" in
+    ""|--app-only)
+        REMARKABLESYNC_BUILD_MACOS_APP=1 python -m PyInstaller \
+            --clean --noconfirm release/reMarkableSync.spec
+        if [[ "${1:-}" == --app-only ]]; then
+            exit 0
+        fi
+        ;;
+    --image-only) ;;
+    *)
+        echo "Usage: $0 [--app-only|--image-only]" >&2
+        exit 2
+        ;;
+esac
 
 staging_dir="$(mktemp -d)"
 mount_dir="$staging_dir/mounted"
@@ -20,12 +32,10 @@ trap cleanup EXIT
 
 app="RemarkableSync.app"
 mkdir "$staging_dir/image" "$mount_dir"
-# Sign the app and its nested code here before staging when #41 is implemented.
 ditto "dist/$app" "$staging_dir/image/$app"
 ln -s /Applications "$staging_dir/image/Applications"
 hdiutil create -ov -format UDZO -volname RemarkableSync \
     -srcfolder "$staging_dir/image" dist/reMarkableSync-macOS.dmg
-# Sign/notarize/staple the disk image here when #41 is implemented.
 
 # Exercise a copy of the app outside the checkout and the mounted image.
 hdiutil attach -readonly -nobrowse -mountpoint "$mount_dir" dist/reMarkableSync-macOS.dmg
