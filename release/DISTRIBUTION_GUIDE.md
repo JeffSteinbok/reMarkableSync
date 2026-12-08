@@ -199,3 +199,22 @@ Developer                    GitHub Actions              End User
 This implementation provides a complete, production-ready distribution system for RemarkableSync that makes it accessible to non-technical users while maintaining easy maintenance for developers. The automated build system ensures consistent, reliable releases across all platforms.
 
 **The project is now ready for distribution to non-technical users! 🎉**
+
+## Installer update assets
+
+For a stable GitHub release tagged `vX.Y.Z`, upload these assets to that release
+to support `check-update --install`:
+
+| Installer | SHA-256 sidecar |
+| --- | --- |
+| `RemarkableSync-Setup-X.Y.Z.exe` | `RemarkableSync-Setup-X.Y.Z.exe.sha256` |
+| `reMarkableSync-macOS.dmg` | `reMarkableSync-macOS.dmg.sha256` |
+
+Compute the SHA-256 from the final distributable after signing and any
+notarization or stapling. Each UTF-8/ASCII sidecar contains one 64-digit hex
+digest, optionally followed by the usual checksum output separator and the
+exact installer filename, as in `shasum -a 256 <installer>`. Do not publish a
+checksum from an intermediate build. The Windows installer requires trusted
+Authenticode signing. The macOS disk image and enclosed `RemarkableSync.app`
+must pass code signature and Gatekeeper verification. The installer update
+command refuses missing or invalid digests and signatures.

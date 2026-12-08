@@ -144,6 +144,33 @@ reMarkableSync watch           # uses saved config for interval, dirs, AI
 reMarkableSync check-update
 ```
 
+### Updating a bundled installation
+
+Run `reMarkableSync check-update --install` from a terminal to review the latest
+release and confirm the download. On macOS, run
+`"/Applications/RemarkableSync.app/Contents/MacOS/RemarkableSync" check-update --install`
+if the app is installed in Applications. On Windows, use the installed
+`RemarkableSync.exe` with the same arguments.
+
+Quit any other reMarkableSync instances before installing. On Windows, the
+setup wizard opens after the update command exits. On macOS, Finder opens the
+verified disk image. Quit the existing app, keep a copy of it for rollback,
+and drag the new app to Applications. Eject the image after use, then delete
+the temporary download at the path printed by the update command.
+
+An interrupted download or failed verification leaves your current installation
+in place. If the new macOS app fails to launch, quit it and restore the copy of
+the previous app. On Windows, the updater saves a recovery copy before it
+starts Setup. If Setup fails, the updater prints the path to the copy of the
+previous executable. If you need to revert a completed Windows upgrade, use
+the previous trusted installer. Installer updates preserve
+`%APPDATA%\remarkablesync` and `~/Library/Application Support/remarkablesync`.
+
+Set `REMARKABLESYNC_DISABLE_UPDATE_INSTALL=1` in a managed environment to
+disable installer handoff. `check-update` still reports new releases. If
+GitHub is blocked or unavailable, check your connection or configured HTTPS
+proxy and retry.
+
 ### Command Line Options
 
 Run the command's help for its current options.
