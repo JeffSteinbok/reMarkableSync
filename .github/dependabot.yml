@@ -1,6 +1,10 @@
 version: 2
 updates:
   - package-ecosystem: pip
+    # Remove when google-genai lifts its tenacity<9.2.0 cap (googleapis/python-genai#3420).
+    ignore:
+      - dependency-name: "tenacity"
+        versions: [">=9.2.0"]
     directory: /
     schedule:
       interval: weekly
