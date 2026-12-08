@@ -2,8 +2,32 @@ import os
 import shutil
 import subprocess
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
+
+
+@pytest.mark.parametrize("args", [[], ["--version"]])
+def test_app_bundle_launch_uses_watch_only_without_arguments(monkeypatch, tmp_path, args):
+    import reMarkableSync
+
+    executable = tmp_path / "Applications" / "RemarkableSync.app/Contents/MacOS/RemarkableSync"
+    config = tmp_path / "config.json"
+    config.touch()
+    cli = Mock()
+    monkeypatch.setattr(reMarkableSync.sys, "platform", "darwin")
+    monkeypatch.setattr(reMarkableSync.sys, "executable", str(executable))
+    monkeypatch.setattr(reMarkableSync.sys, "frozen", True, raising=False)
+    monkeypatch.setattr(reMarkableSync.sys, "argv", [str(executable), *args])
+    monkeypatch.setattr(reMarkableSync, "cli", cli)
+    monkeypatch.setattr("remarkablesync.config.get_config_path", lambda: config)
+
+    reMarkableSync.main()
+
+    if args:
+        cli.assert_called_once_with()
+    else:
+        cli.assert_called_once_with(["watch", "--foreground"], obj={"macos_app": True})
 
 
 @pytest.mark.skipif(os.name == "nt", reason="The macOS launcher requires Bash and Unix permissions")

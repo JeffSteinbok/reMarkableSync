@@ -30,7 +30,16 @@ def test_runtime_storage_uses_local_platform_directories(monkeypatch, tmp_path, 
     }
 
     assert get_runtime_dir() == bases[system] / "remarkablesync"
-    assert get_log_dir().is_relative_to(get_runtime_dir())
+    assert get_log_dir() == get_runtime_dir() / "logs"
+
+
+def test_macos_app_logs_use_application_support(monkeypatch, tmp_path):
+    from remarkablesync.config import get_log_dir
+
+    monkeypatch.setattr("remarkablesync.config.is_macos_app", lambda: True)
+    monkeypatch.setattr("remarkablesync.config.get_config_dir", lambda: tmp_path / "data")
+
+    assert get_log_dir() == tmp_path / "data" / "logs"
 
 
 def test_local_locks_preserve_per_backup_identity(monkeypatch, tmp_path):
@@ -45,6 +54,16 @@ def test_local_locks_preserve_per_backup_identity(monkeypatch, tmp_path):
     assert first.is_relative_to(runtime)
     assert first == get_lock_dir(backup.parent / "other" / ".." / "backup")
     assert first != get_lock_dir(backup.parent / "different-backup")
+
+
+def test_macos_app_backup_default_is_independent_of_working_directory(monkeypatch, tmp_path):
+    from remarkablesync.config import resolve_backup_dir
+
+    monkeypatch.setattr("remarkablesync.config.is_macos_app", lambda: True)
+    monkeypatch.setattr("remarkablesync.config.get_config_dir", lambda: tmp_path / "data")
+
+    assert resolve_backup_dir(None, {}) == tmp_path / "data" / "backup"
+    assert resolve_backup_dir(None, {"backup_dir": str(tmp_path / "custom")}) == tmp_path / "custom"
 
 
 @pytest.mark.parametrize("stored_password", [None, "current-password"])

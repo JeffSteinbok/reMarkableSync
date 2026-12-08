@@ -4,10 +4,13 @@ PyInstaller spec file for RemarkableSync Unified Tool
 This creates a standalone executable for the unified backup and conversion tool.
 """
 
+import os
+import runpy
 import sys
 from pathlib import Path
 
 block_cipher = None
+build_macos_app = sys.platform == "darwin" and os.environ.get("REMARKABLESYNC_BUILD_MACOS_APP") == "1"
 
 # Determine platform-specific settings
 if sys.platform == 'darwin':
@@ -57,6 +60,7 @@ a = Analysis(
         'cryptography',
         'requests',
         'keyring',
+        'pystray',
         # PDF conversion dependencies
         'pypdf',
         'svglib',
@@ -125,3 +129,20 @@ coll = COLLECT(
     upx_exclude=[],
     name='RemarkableSync',
 )
+
+if build_macos_app:
+    version = runpy.run_path(
+        str(Path(SPECPATH).parent / 'remarkablesync' / '__version__.py')
+    )['__version__']
+    app = BUNDLE(
+        coll,
+        name='RemarkableSync.app',
+        bundle_identifier='com.remarkablesync.app',
+        icon=str(Path(SPECPATH).parent / 'remarkablesync' / 'logo.png'),
+        version=version,
+        info_plist={
+            'LSUIElement': True,
+            'LSBackgroundOnly': False,
+            'CFBundleVersion': version,
+        },
+    )

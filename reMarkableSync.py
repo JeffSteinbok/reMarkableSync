@@ -194,7 +194,7 @@ def cli(ctx, log_level):
     ctx.ensure_object(dict)
     ctx.obj["log_level"] = log_level
     # Print header for all commands (unless it's --version which handles it itself)
-    if ctx.invoked_subcommand and not ctx.resilient_parsing:
+    if ctx.invoked_subcommand and not ctx.resilient_parsing and not ctx.obj.get("macos_app"):
         print_header()
 
 
@@ -779,7 +779,9 @@ def check_update():
 )
 @add_log_level_option
 @add_connection_options
+@click.pass_context
 def watch(
+    ctx: click.Context,
     interval: Optional[int],
     systray: bool,
     foreground: bool,
@@ -815,6 +817,9 @@ def watch(
         interval_secs = interval * 60
     elif saved_interval is not None:
         interval_secs = saved_interval * 60
+    elif (ctx.obj or {}).get("macos_app"):
+        # Finder launches without a terminal for the interval prompt.
+        interval_secs = 30 * 60
     else:
         # First time — ask with InquirerPy like the config wizard
         try:
@@ -842,7 +847,8 @@ def watch(
             )
             _, interval_secs = INTERVAL_CHOICES[choice - 1]
 
-        cfg["watch_interval"] = interval_secs // 60 if interval_secs else 0
+    if interval is None and saved_interval is None:
+        cfg["watch_interval"] = interval_secs // 60
         save_config(cfg)
         click.echo()
 
@@ -1057,6 +1063,40 @@ def main():
     - Otherwise -> sync (backup + convert)
 
     """
+    from remarkablesync.config import get_config_path, is_macos_app, load_config
+
+    if len(sys.argv) == 1 and is_macos_app():
+        if not get_config_path().is_file():
+            import shlex
+
+            from AppKit import (  # type: ignore[import-not-found]
+                NSAlert,
+                NSAlertFirstButtonReturn,
+                NSApplication,
+                NSPasteboard,
+                NSPasteboardTypeString,
+            )
+
+            NSApplication.sharedApplication().activateIgnoringOtherApps_(True)
+            alert = NSAlert.alloc().init()
+            alert.setMessageText_("Set up reMarkableSync")
+            alert.setInformativeText_(
+                "Paste the setup command into Terminal and follow the prompts. "
+                "Then open reMarkableSync again to start watching."
+            )
+            alert.addButtonWithTitle_("Copy Setup Command")
+            alert.addButtonWithTitle_("Close")
+            if alert.runModal() == NSAlertFirstButtonReturn:
+                pasteboard = NSPasteboard.generalPasteboard()
+                pasteboard.clearContents()
+                pasteboard.setString_forType_(
+                    f"{shlex.quote(sys.executable)} config", NSPasteboardTypeString
+                )
+            return
+
+        cli(["watch", "--foreground"], obj={"macos_app": True})
+        return
+
     known_commands = {
         "backup",
         "pdf",
@@ -1072,8 +1112,6 @@ def main():
 
     if not has_command and "--version" not in sys.argv and "--help" not in sys.argv:
         # Load config to decide which pipeline to run
-        from remarkablesync.config import get_config_path, load_config
-
         if not get_config_path().exists():
             click.echo("[ERROR] No configuration found.", err=True)
             click.echo("Run: reMarkableSync config", err=True)
