@@ -259,7 +259,7 @@ class TestV6ConvertToPdf:
         rm = _make_rm(tmp_path, 6)
         out = tmp_path / "out.pdf"
 
-        with patch.dict("sys.modules", {"rmc.exporters.svg": None}):
+        with patch.dict("sys.modules", {"remarkablesync._vendor.rmc.exporters.svg": None}):
             result = V6Converter().convert_to_pdf(rm, out)
 
         assert result is False
@@ -272,7 +272,10 @@ class TestV6ConvertToPdf:
         mock_result.returncode = 1
         mock_result.stderr = "conversion error"
 
-        with patch("rmc.exporters.svg.rm_to_svg", side_effect=ValueError("conversion error")):
+        with patch(
+            "remarkablesync._vendor.rmc.exporters.svg.rm_to_svg",
+            side_effect=ValueError("conversion error"),
+        ):
             result = V6Converter().convert_to_pdf(rm, out)
 
         assert result is False
@@ -284,7 +287,7 @@ class TestV6ConvertToPdf:
         mock_result = MagicMock()
         mock_result.returncode = 0
 
-        with patch("rmc.exporters.svg.rm_to_svg"):
+        with patch("remarkablesync._vendor.rmc.exporters.svg.rm_to_svg"):
             # rmc succeeds but doesn't write the SVG file
             result = V6Converter().convert_to_pdf(rm, out)
 
@@ -294,7 +297,10 @@ class TestV6ConvertToPdf:
         rm = _make_rm(tmp_path, 6)
         out = tmp_path / "out.pdf"
 
-        with patch("rmc.exporters.svg.rm_to_svg", side_effect=OSError("cannot read file")):
+        with patch(
+            "remarkablesync._vendor.rmc.exporters.svg.rm_to_svg",
+            side_effect=OSError("cannot read file"),
+        ):
             result = V6Converter().convert_to_pdf(rm, out)
 
         assert result is False
@@ -315,7 +321,7 @@ class TestV6ConvertToPdf:
             return mock_run
 
         with (
-            patch("rmc.exporters.svg.rm_to_svg", side_effect=_fake_run),
+            patch("remarkablesync._vendor.rmc.exporters.svg.rm_to_svg", side_effect=_fake_run),
             patch("subprocess.run", side_effect=AssertionError("Must not use an external CLI")),
         ):
             with patch.object(converter, "svg_to_pdf", return_value=True) as mock_svg:
@@ -327,10 +333,6 @@ class TestV6ConvertToPdf:
     def test_is_rmc_available_returns_bool(self):
         result = V6Converter().is_rmc_available()
         assert isinstance(result, bool)
-
-    def test_get_requirements_includes_rmc(self):
-        reqs = V6Converter().get_requirements()
-        assert any("rmc" in r for r in reqs)
 
     def test_str_representation(self):
         assert "v6" in str(V6Converter())

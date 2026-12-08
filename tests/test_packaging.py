@@ -31,6 +31,14 @@ def test_distribution_layout(tmp_path):
         paths = set(wheel.namelist())
         assert not any(path == "src.py" or path.startswith("src/") for path in paths)
         assert {"reMarkableSync.py", "remarkablesync/__init__.py"} <= paths
+        assert {
+            "remarkablesync/_vendor/rmc/LICENSE",
+            "remarkablesync/_vendor/rmc/README.md",
+            "remarkablesync/_vendor/rmc/exporters/svg.py",
+            "remarkablesync/_vendor/rmscene/LICENSE",
+            "remarkablesync/_vendor/rmscene/README.md",
+            "remarkablesync/_vendor/rmscene/scene_stream.py",
+        } <= paths
         assert wheel.read("remarkablesync/logo.png") == (root / "docs" / "logo.png").read_bytes()
         entry_points = ConfigParser()
         entry_points.optionxform = str

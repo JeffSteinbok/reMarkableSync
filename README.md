@@ -258,7 +258,6 @@ Exports from older versions are left in place. You can delete older duplicates b
 | Can't connect via Wi-Fi | Same network? Try `ping remarkable.local` or use `--wifi-host <ip>` |
 | AI OCR returns errors | Check API key/token, check the configured model and provider rate limits |
 | Empty Markdown files | AI provider may have failed — check log file for details |
-| v6 notebooks not converting | Ensure `rmc` is installed (`pip install rmc`) — required for v6 .rm format |
 | Watch lock error | Quit the existing watcher from its status icon; locks are stored locally, outside the backup |
 | Permission errors | Ensure output directories are writable; run as admin on Windows if needed |
 

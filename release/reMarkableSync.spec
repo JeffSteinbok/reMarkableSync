@@ -26,7 +26,13 @@ a = Analysis(
     ['../reMarkableSync.py'],
     pathex=['..'],
     binaries=[],
-    datas=[('../remarkablesync/logo.png', 'remarkablesync')],
+    datas=[
+        ('../remarkablesync/logo.png', 'remarkablesync'),
+        ('../remarkablesync/_vendor/rmc/LICENSE', 'remarkablesync/_vendor/rmc'),
+        ('../remarkablesync/_vendor/rmc/README.md', 'remarkablesync/_vendor/rmc'),
+        ('../remarkablesync/_vendor/rmscene/LICENSE', 'remarkablesync/_vendor/rmscene'),
+        ('../remarkablesync/_vendor/rmscene/README.md', 'remarkablesync/_vendor/rmscene'),
+    ],
     hiddenimports=[
         'remarkablesync',
         'remarkablesync.__version__',
@@ -39,6 +45,7 @@ a = Analysis(
         'remarkablesync.converters.v4_converter',
         'remarkablesync.converters.v5_converter',
         'remarkablesync.converters.v6_converter',
+        'remarkablesync._vendor.rmc.exporters.svg',
         'remarkablesync.template_renderer',
         'remarkablesync.hybrid_converter',
         'remarkablesync.commands',

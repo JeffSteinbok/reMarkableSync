@@ -4,7 +4,6 @@
 
 1. **Created an improved Homebrew formula** (`release/remarkablesync.rb`):
    - Includes all Python dependencies with SHA256s
-   - Installs `rmc` (Rust tool) automatically
    - Updated to version 1.0.3
    - Proper dependency management
 
@@ -59,7 +58,6 @@ brew install remarkablesync
 
 # Test
 RemarkableSync --help
-rmc --version
 ```
 
 #### 5. Set Up GitHub Secrets (For Auto-Updates)
@@ -112,7 +110,6 @@ cat ~/Library/Logs/Homebrew/remarkablesync/
 ```
 
 Common issues:
-- **rmc install fails**: Ensure Rust/Cargo is available in Homebrew's build environment
 - **Python deps fail**: Check that cairo and pkg-config are installed
 - **Permission errors**: Make sure your tap repo is public
 

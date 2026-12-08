@@ -66,9 +66,6 @@ brew install remarkablesync
 # Test
 RemarkableSync --help
 
-# Verify rmc is available
-rmc --version
-
 # Uninstall when done testing
 brew uninstall remarkablesync
 brew untap jeffsteinbok/remarkablesync
@@ -100,12 +97,6 @@ Once GitHub secrets are configured, the workflow will automatically:
 
 ## Troubleshooting
 
-### Formula Fails to Install rmc
-
-If `cargo install` fails for rmc, you may need to:
-- Ensure Rust is properly installed in the Homebrew environment
-- Check rmc's repository for any build issues
-
 ### Python Dependencies Fail
 
 If Python dependencies fail:
@@ -133,8 +124,7 @@ uv pip compile --universal --python-version 3.11 --no-annotate \
 
 Use `--upgrade-package PACKAGE` to refresh a particular pin, or `--upgrade` to
 refresh all pins. Run the test suite using the resulting constraints before
-releasing. The resolver currently selects `packaging` 23.2 because `rmscene`,
-installed by `rmc`, requires `packaging>=23,<24`.
+releasing.
 
 ### Updating the Formula Manually
 

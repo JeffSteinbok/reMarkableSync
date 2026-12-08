@@ -71,7 +71,7 @@ class V6Converter(BaseConverter):
                 temp_path = Path(temp_dir)
                 svg_file = temp_path / f"{rm_file.stem}.svg"
 
-                from rmc.exporters.svg import rm_to_svg
+                from .._vendor.rmc.exporters.svg import rm_to_svg
 
                 self.logger.debug("Converting %s to SVG using rmc", rm_file.name)
                 rm_to_svg(rm_file, svg_file)
@@ -103,12 +103,12 @@ class V6Converter(BaseConverter):
             return False
 
     def is_rmc_available(self) -> bool:
-        """Check if the rmc library is installed in this interpreter.
+        """Check if the bundled rmc library is available.
 
         Returns:
-            bool: True if rmc command is available, False otherwise
+            bool: True if the bundled library is available, False otherwise
         """
-        return importlib.util.find_spec("rmc") is not None
+        return importlib.util.find_spec("remarkablesync._vendor.rmc.exporters.svg") is not None
 
     def get_requirements(self) -> list[str]:
         """Get the external requirements for this converter.
@@ -116,4 +116,4 @@ class V6Converter(BaseConverter):
         Returns:
             list[str]: List of required external tools/libraries
         """
-        return ["rmc Python library", "svglib Python library", "reportlab Python library"]
+        return ["svglib Python library", "reportlab Python library"]
