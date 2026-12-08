@@ -237,7 +237,6 @@ def _write_config(tmp_path: Path, **overrides) -> Path:
         "pdf_dir": str(tmp_path / "pdf"),
         "folders": [],
         "sync_actions": ["backup", "pdf"],
-        "ocr_enabled": False,
         "output_dir": "",
         "embed_images": False,
         "ai_provider": "github",

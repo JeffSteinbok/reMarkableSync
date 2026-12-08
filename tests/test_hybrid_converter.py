@@ -1,6 +1,8 @@
 """Tests for the hybrid_converter module (notebook discovery and organization)."""
 
 import json
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -14,6 +16,29 @@ from remarkablesync.hybrid_converter import (
     merge_pdfs,
     organize_notebooks_by_structure,
 )
+
+
+def test_import_preserves_unrelated_warnings():
+    subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            """
+import warnings
+
+class UnrelatedWarning(UserWarning):
+    pass
+
+with warnings.catch_warnings(record=True) as recorded:
+    warnings.simplefilter("always", UnrelatedWarning)
+    import remarkablesync.hybrid_converter
+    warnings.warn("still visible", UnrelatedWarning)
+
+assert any(item.category is UnrelatedWarning for item in recorded)
+""",
+        ],
+        check=True,
+    )
 
 
 def _write_metadata(files_dir: Path, uuid: str, name: str, ntype: str, parent: str = "", **fields):

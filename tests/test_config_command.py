@@ -222,6 +222,8 @@ class TestPrintConfigSummary:
 
         print_config_summary(cfg)
 
+        assert "github (gpt-4o)" in capsys.readouterr().out
+
     def test_prints_folders(self, capsys):
         """Prints selected folders."""
         from remarkablesync.commands.config_command import print_config_summary
@@ -491,7 +493,6 @@ def test_run_config_command_saves_cloud_missing_policy(capsys):
         "backup_dir": "",
         "folders": [],
         "sync_actions": ["backup"],
-        "ocr_enabled": False,
         "output_dir": "",
         "embed_images": True,
         "ai_provider": "github",
