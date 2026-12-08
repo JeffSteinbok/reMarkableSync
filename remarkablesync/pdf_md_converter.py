@@ -488,34 +488,30 @@ class MarkdownExporter:
                     from remarkablesync.ai.base_provider import AIProviderError, AIRateLimitError
                     from remarkablesync.utils.console import print_error, print_warn
 
-                    raster_images = self.ocr_engine.pdf_to_images(
-                        pg_pdf, tmp_dir / f"ocr_page_{pg_idx:03d}"
-                    )
-                    if not raster_images:
-                        logging.error("Could not rasterise '%s' page %d for OCR", name, pg_idx)
+                    try:
+                        text = self.ocr_engine.transcribe_pdf(
+                            pg_pdf,
+                            tmp_dir / f"ocr_page_{pg_idx:03d}",
+                            context=f"{name} (page {pg_idx})",
+                        )
+                        if text is None:
+                            logging.error("Could not rasterise '%s' page %d for OCR", name, pg_idx)
+                            ocr_failed = True
+                        else:
+                            page_text = text
+                    except AIRateLimitError as exc:
+                        wait_min = (exc.retry_after + 59) // 60
+                        logging.warning("Rate limited for '%s' page %d: %s", name, pg_idx, exc)
+                        print_warn(
+                            f"  WRN - Rate limited — retry in ~{wait_min} min. "
+                            f"Skipping OCR for remaining pages."
+                        )
+                        ocr_state.rate_limited = True
                         ocr_failed = True
-                    if raster_images and self.ocr_engine.use_ai and self.ocr_engine.ai_provider:
-                        try:
-                            raw = self.ocr_engine.ai_provider.transcribe_handwriting(
-                                raster_images, context=f"{name} (page {pg_idx})"
-                            )
-                            if raw:
-                                page_text = self.ocr_engine.ai_provider.cleanup_text(
-                                    raw, context=f"{name} (page {pg_idx})"
-                                )
-                        except AIRateLimitError as exc:
-                            wait_min = (exc.retry_after + 59) // 60
-                            logging.warning("Rate limited for '%s' page %d: %s", name, pg_idx, exc)
-                            print_warn(
-                                f"  WRN - Rate limited — retry in ~{wait_min} min. "
-                                f"Skipping OCR for remaining pages."
-                            )
-                            ocr_state.rate_limited = True
-                            ocr_failed = True
-                        except AIProviderError as exc:
-                            logging.error("OCR failed for '%s' page %d: %s", name, pg_idx, exc)
-                            print_error(f"  ERR - OCR failed for '{name}' page {pg_idx}")
-                            ocr_failed = True
+                    except AIProviderError as exc:
+                        logging.error("OCR failed for '%s' page %d: %s", name, pg_idx, exc)
+                        print_error(f"  ERR - OCR failed for '{name}' page {pg_idx}")
+                        ocr_failed = True
 
                 if ocr_failed:
                     self.failed_pages += 1

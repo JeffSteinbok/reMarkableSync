@@ -38,6 +38,17 @@ class OCREngine:
         self.use_ai = use_ai and ai_provider is not None and ai_provider.is_available()
         self.image_dpi = image_dpi
 
+    def transcribe_pdf(self, pdf_path: Path, image_dir: Path, *, context: str) -> Optional[str]:
+        """Rasterise and transcribe a PDF, returning None if rasterisation fails."""
+        images = self.pdf_to_images(pdf_path, image_dir)
+        if not images:
+            return None
+        if not self.use_ai or self.ai_provider is None:
+            return ""
+
+        raw = self.ai_provider.transcribe_handwriting(images, context=context)
+        return self.ai_provider.cleanup_text(raw, context=context) if raw else ""
+
     # ------------------------------------------------------------------
     # PDF → images
     # ------------------------------------------------------------------

@@ -605,12 +605,6 @@ def config(show: bool, log_level: str):
     help="DPI for rasterizing PDF pages",
 )
 @click.option(
-    "--chunks",
-    type=int,
-    default=0,
-    help="Split page into N vertical chunks (0=auto based on page height)",
-)
-@click.option(
     "--ai-provider",
     type=click.Choice(["", "claude", "anthropic", "github", "github_models", "google", "gemini"]),
     default=None,
@@ -632,7 +626,6 @@ def test_md(
     output: Optional[Path],
     keep_images: Optional[Path],
     dpi: int,
-    chunks: int,
     ai_provider: Optional[str],
     ai_model: str,
     ai_api_key: str,
@@ -641,7 +634,7 @@ def test_md(
     """Test PDF to Markdown conversion on a single file.
 
     Useful for debugging the OCR pipeline without a full backup.
-    Runs the PDF through the AI OCR engine and outputs the transcribed text.
+    Runs whole-page images through the Markdown export OCR pipeline.
 
     Examples:
 
@@ -661,6 +654,7 @@ def test_md(
     import tempfile
 
     from remarkablesync.ai import get_provider as get_ai_provider
+    from remarkablesync.ai.base_provider import AIProviderError
     from remarkablesync.config import get_log_dir, load_config
     from remarkablesync.ocr.ocr_engine import OCREngine
     from remarkablesync.utils.logging import setup_logging
@@ -717,81 +711,21 @@ def test_md(
         image_dir = Path(cleanup_dir)
 
     try:
-        from PIL import Image
+        try:
+            text = engine.transcribe_pdf(pdf_file, image_dir, context=pdf_file.stem)
+        except AIProviderError as exc:
+            if "unknown_model" in str(exc).lower():
+                click.echo(f"[ERROR] Unknown model: {provider.model}", err=True)
+                click.echo("Run 'RemarkableSync config' to select a valid model.", err=True)
+            else:
+                click.echo(f"[ERROR] AI provider error: {exc}", err=True)
+            sys.exit(1)
 
-        images = engine.pdf_to_images(pdf_file, image_dir)
-
-        # Log image details and determine chunking
-        chunk_images = []
-        if images:
-            for img_path in images:
-                with Image.open(img_path) as img:
-                    w, h = img.size
-                    click.echo(f"Image: {img_path} ({w}x{h})")
-
-                    # Determine number of chunks
-                    # Auto: ~800px per chunk is a good target for OCR
-                    if chunks == 0:
-                        num_chunks = max(1, h // 800)
-                    else:
-                        num_chunks = chunks
-
-                    if num_chunks > 1:
-                        click.echo(f"Splitting into {num_chunks} chunks with 15% overlap")
-                        # Split with overlap
-                        overlap_pct = 0.15
-                        base_chunk_h = h // num_chunks
-                        overlap_px = int(base_chunk_h * overlap_pct)
-
-                        for i in range(num_chunks):
-                            # Calculate chunk boundaries with overlap
-                            y_start = max(0, i * base_chunk_h - (overlap_px if i > 0 else 0))
-                            y_end = min(
-                                h,
-                                (i + 1) * base_chunk_h + (overlap_px if i < num_chunks - 1 else 0),
-                            )
-
-                            chunk = img.crop((0, y_start, w, y_end))
-                            chunk_path = image_dir / f"{img_path.stem}_chunk{i+1:02d}.png"
-                            chunk.save(chunk_path)
-                            chunk_images.append(chunk_path)
-                            click.echo(f"  Chunk {i+1}: {chunk_path.name} ({w}x{y_end - y_start})")
-                    else:
-                        chunk_images.append(img_path)
-
-        if keep_images:
-            click.echo(f"Images saved to: {keep_images}")
-
-        # Run OCR on the chunk images
-        if chunk_images and engine.use_ai and engine.ai_provider:
-            from remarkablesync.ai.base_provider import AIProviderError
-
-            all_text_parts = []
-            for i, chunk_path in enumerate(chunk_images):
-                click.echo(f"Processing chunk {i+1}/{len(chunk_images)}...")
-                try:
-                    part_text = engine.ai_provider.transcribe_handwriting(
-                        [chunk_path], context=f"{pdf_file.stem} (part {i+1})"
-                    )
-                    if part_text:
-                        all_text_parts.append(part_text)
-                except AIProviderError as exc:
-                    # Extract clean error message
-                    err_msg = str(exc)
-                    if "unknown_model" in err_msg.lower():
-                        click.echo(f"[ERROR] Unknown model: {provider.model}", err=True)
-                        click.echo("Run 'RemarkableSync config' to select a valid model.", err=True)
-                    else:
-                        click.echo(f"[ERROR] AI provider error: {err_msg}", err=True)
-                    sys.exit(1)
-
-            # Join chunks and clean up
-            raw_text = "\n\n".join(all_text_parts)
-            processed_text = engine.ai_provider.cleanup_text(raw_text, context=pdf_file.stem)
-            text = processed_text or raw_text
-        else:
+        if text is None:
             text = ""
-            click.echo("[WARN] No AI provider or images - no text extracted")
+            click.echo("[WARN] No images - no text extracted")
+        elif keep_images:
+            click.echo(f"Images saved to: {keep_images}")
 
         if output:
             output.write_text(text, encoding="utf-8")
