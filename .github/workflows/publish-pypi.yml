@@ -23,12 +23,12 @@ jobs:
 
       - name: Install build tools
         run: |
-          python -m pip install -c requirements-constraints.txt --upgrade pip
-          pip install -c requirements-constraints.txt --build-constraint requirements-constraints.txt build setuptools wheel twine
+          python -m pip install -c release/pypi/requirements.txt --upgrade pip
+          pip install -c release/pypi/requirements.txt --build-constraint release/pypi/requirements.txt build setuptools wheel twine
 
       - name: Build package
         env:
-          PIP_CONSTRAINT: ${{ github.workspace }}/requirements-constraints.txt
+          PIP_CONSTRAINT: ${{ github.workspace }}/release/pypi/requirements.txt
         run: python -m build
 
       - name: Check package

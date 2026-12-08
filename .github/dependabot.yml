@@ -6,6 +6,12 @@ updates:
       - dependency-name: "tenacity"
         versions: [">=9.2.0"]
     directory: /
+    exclude-paths:
+      - release/pypi/**
+    schedule:
+      interval: weekly
+  - package-ecosystem: pip
+    directory: /release/pypi
     schedule:
       interval: weekly
   - package-ecosystem: github-actions
