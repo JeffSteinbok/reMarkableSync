@@ -41,6 +41,8 @@ namespaces = false
 
 [tool.setuptools.package-data]
 remarkablesync = ["logo.png"]
+"remarkablesync._vendor.rmc" = ["LICENSE", "README.md"]
+"remarkablesync._vendor.rmscene" = ["LICENSE", "README.md", "py.typed"]
 
 [tool.setuptools.dynamic]
 version = {attr = "remarkablesync.__version__.__version__"}
@@ -61,11 +63,13 @@ extend-exclude = '''
   | \.venv
   | build
   | dist
+  | _vendor
 )/
 '''
 
 [tool.isort]
 profile = "black"
+extend_skip_glob = ["remarkablesync/_vendor/*"]
 line_length = 100
 multi_line_output = 3
 include_trailing_comma = true
@@ -76,6 +80,7 @@ ensure_newline_before_comments = true
 [tool.ruff]
 line-length = 100
 target-version = "py311"
+extend-exclude = ["remarkablesync/_vendor"]
 
 [tool.ruff.lint]
 select = [
@@ -108,6 +113,11 @@ warn_return_any = true
 warn_unused_configs = true
 disallow_untyped_defs = false
 ignore_missing_imports = true
+exclude = "^remarkablesync/_vendor/"
+
+[[tool.mypy.overrides]]
+module = "remarkablesync._vendor.*"
+follow_imports = "skip"
 
 [tool.coverage.run]
 source = ["remarkablesync"]
@@ -115,6 +125,7 @@ omit = [
     "*/tests/*",
     "*/__pycache__/*",
     "*/venv/*",
+    "*/_vendor/*",
 ]
 
 [tool.coverage.report]

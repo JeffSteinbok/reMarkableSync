@@ -220,7 +220,9 @@ class TestConvertToPdfIntegration:
         def _fake_rm_to_svg(rm_path, svg_path):
             Path(svg_path).write_bytes(b"<svg>" + b"x" * 200 + b"</svg>")
 
-        with patch("rmc.exporters.svg.rm_to_svg", side_effect=_fake_rm_to_svg):
+        with patch(
+            "remarkablesync._vendor.rmc.exporters.svg.rm_to_svg", side_effect=_fake_rm_to_svg
+        ):
             with patch.object(converter, "svg_to_pdf") as mock_svg:
 
                 def _write_pdf(svg_path, pdf_path):
@@ -457,7 +459,9 @@ class TestFullPipelineIntegration:
             return True
 
         with (
-            patch("rmc.exporters.svg.rm_to_svg", side_effect=_fake_rm_to_svg),
+            patch(
+                "remarkablesync._vendor.rmc.exporters.svg.rm_to_svg", side_effect=_fake_rm_to_svg
+            ),
             patch(
                 "remarkablesync.converters.base_converter.BaseConverter.svg_to_pdf",
                 side_effect=_fake_svg_to_pdf,

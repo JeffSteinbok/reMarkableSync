@@ -53,7 +53,6 @@ class Remarkablesync < Formula
     # Test that the command runs and shows help
     assert_match "reMarkableSync", shell_output("#{bin}/reMarkableSync --help")
 
-    # Test that rmc is available in the virtualenv
-    system libexec/"bin/pip", "show", "rmc"
+    system libexec/"bin/python", "-c", "from remarkablesync._vendor.rmc.exporters.svg import rm_to_svg"
   end
 end
