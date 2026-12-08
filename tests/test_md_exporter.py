@@ -10,8 +10,15 @@ import yaml
 
 from remarkablesync.ai.base_provider import AIRateLimitError
 from remarkablesync.hybrid_converter import find_notebooks
+from remarkablesync.ocr.ocr_engine import OCREngine
 from remarkablesync.pdf_md_converter import MarkdownExporter
 from remarkablesync.utils import sanitize_name
+
+
+def _mock_rasterization(tmp_path, provider=None):
+    engine = OCREngine(ai_provider=provider if provider is not None else MagicMock())
+    engine.pdf_to_images = MagicMock(return_value=[tmp_path / "image.png"])
+    return engine
 
 
 def test_export_all_defers_remaining_notebooks_until_next_run(tmp_path):
@@ -20,8 +27,7 @@ def test_export_all_defers_remaining_notebooks_until_next_run(tmp_path):
     for pdfs in pages.values():
         for pdf in pdfs:
             _write_dummy_pdf(pdf)
-    ocr = MagicMock()
-    ocr.pdf_to_images.return_value = [tmp_path / "image.png"]
+    ocr = _mock_rasterization(tmp_path)
     transcribe = ocr.ai_provider.transcribe_handwriting
     transcribe.side_effect = AIRateLimitError("Too many requests", retry_after=60)
     exporter = MarkdownExporter(tmp_path / "out", tmp_path, ocr_engine=ocr, embed_images=False)
@@ -48,8 +54,7 @@ def test_page_frontmatter_round_trips_and_reexport_replaces_note(tmp_path):
     pdf = tmp_path / "001.pdf"
     _write_dummy_pdf(pdf)
     notebook = _make_notebook("Project: X #1", "0001", "[Archive]/&Planning")
-    ocr = MagicMock()
-    ocr.pdf_to_images.return_value = [tmp_path / "image.png"]
+    ocr = _mock_rasterization(tmp_path)
     ocr.ai_provider.cleanup_text.return_value = '# He said "hi" \\ café\nPage body'
     ocr.ai_provider.model = "provider: model #1"
     tags = ["#topic", "*reference", "&team", "true", "2024-01-01", "line 1\n---\nline 3"]
@@ -153,8 +158,7 @@ def test_failed_ocr_is_not_reported_as_a_successful_export(tmp_path):
 
     pdf = tmp_path / "page.pdf"
     _write_dummy_pdf(pdf)
-    ocr = MagicMock()
-    ocr.pdf_to_images.return_value = [tmp_path / "image.png"]
+    ocr = _mock_rasterization(tmp_path)
     ocr.ai_provider.transcribe_handwriting.side_effect = AIProviderError("API rejected request")
     exporter = MarkdownExporter(tmp_path / "out", tmp_path, ocr_engine=ocr, embed_images=False)
 
@@ -187,8 +191,7 @@ def test_reexport_replaces_previous_title_and_preserves_unrelated_notes(tmp_path
     pdf = tmp_path / "page-a.pdf"
     _write_dummy_pdf(pdf)
     notebook = _make_notebook("Note", "notebook-a")
-    ocr = MagicMock()
-    ocr.pdf_to_images.return_value = [tmp_path / "image.png"]
+    ocr = _mock_rasterization(tmp_path)
     ocr.ai_provider.cleanup_text.side_effect = ["# Title v1", "# Title v2"]
     exporter = MarkdownExporter(tmp_path / "out", tmp_path, ocr_engine=ocr, embed_images=False)
 
@@ -206,8 +209,7 @@ def test_reorder_and_insert_only_transcribes_the_new_page(tmp_path):
     for pdf in (first, second, inserted):
         _write_dummy_pdf(pdf)
     notebook = _make_notebook("Note", "notebook-a")
-    ocr = MagicMock()
-    ocr.pdf_to_images.return_value = [tmp_path / "image.png"]
+    ocr = _mock_rasterization(tmp_path)
     ocr.ai_provider.cleanup_text.side_effect = [
         "# Same title\nFirst body",
         "# Same title\nSecond body",
@@ -218,7 +220,7 @@ def test_reorder_and_insert_only_transcribes_the_new_page(tmp_path):
     note = folder / "002 - Same title.md"
     edited = note.read_bytes().replace(b"Second body", b"Second body\r\nMy edit")
     note.write_bytes(edited)
-    ocr.reset_mock()
+    ocr.ai_provider.transcribe_handwriting.reset_mock()
 
     exported, skipped, _ = exporter.export_all(
         [notebook],
@@ -236,7 +238,7 @@ def test_reorder_and_insert_only_transcribes_the_new_page(tmp_path):
     assert moved.read_bytes() == edited.replace(b"\npage: 2\n", b"\npage: 1\n")
     assert "First body" in (folder / "003 - Same title.md").read_text(encoding="utf-8")
 
-    ocr.reset_mock()
+    ocr.ai_provider.transcribe_handwriting.reset_mock()
     exported, skipped, _ = exporter.export_all(
         [notebook],
         tmp_path,
@@ -255,8 +257,7 @@ def test_incremental_export_preserves_unchanged_legacy_notes(tmp_path):
     for pdf in pages:
         _write_dummy_pdf(pdf)
     notebook = _make_notebook("Note", "notebook-a")
-    ocr = MagicMock()
-    ocr.pdf_to_images.return_value = [tmp_path / "image.png"]
+    ocr = _mock_rasterization(tmp_path)
     ocr.ai_provider.cleanup_text.return_value = "# Updated title"
     exporter = MarkdownExporter(tmp_path / "out", tmp_path, ocr_engine=ocr, embed_images=False)
     folder = exporter.output_dir / "Note"
@@ -342,13 +343,12 @@ def test_renamed_notebook_exports_missing_notes_after_metadata_only_update(tmp_p
     pages = [tmp_path / f"page-{letter}.pdf" for letter in "ab"]
     for pdf in pages:
         _write_dummy_pdf(pdf)
-    ocr = MagicMock()
-    ocr.pdf_to_images.return_value = [tmp_path / "image.png"]
+    ocr = _mock_rasterization(tmp_path)
     ocr.ai_provider.cleanup_text.return_value = "# Page title"
     exporter = MarkdownExporter(tmp_path / "out", tmp_path, ocr_engine=ocr, embed_images=False)
     old = _make_notebook("Old name", "notebook-a")
     original = exporter.export_notebook(old, pages[0], page_pdfs=pages)
-    ocr.reset_mock()
+    ocr.ai_provider.transcribe_handwriting.reset_mock()
 
     renamed = _make_notebook("New name", "notebook-a", "New folder")
     exported, skipped, directories = exporter.export_all(
@@ -368,8 +368,7 @@ def test_unchanged_page_preserves_user_copy_and_moves_expected_note(tmp_path, re
     for pdf in (first, second):
         _write_dummy_pdf(pdf)
     notebook = _make_notebook("Note", "notebook-a")
-    ocr = MagicMock()
-    ocr.pdf_to_images.return_value = [tmp_path / "image.png"]
+    ocr = _mock_rasterization(tmp_path)
     ocr.ai_provider.cleanup_text.side_effect = ["# T1", "# T2"]
     exporter = MarkdownExporter(tmp_path / "out", tmp_path, ocr_engine=ocr, embed_images=False)
     folder = exporter.export_notebook(notebook, first, page_pdfs=[first, second])
@@ -378,7 +377,7 @@ def test_unchanged_page_preserves_user_copy_and_moves_expected_note(tmp_path, re
     content = original.read_bytes()
     edited_copy = content + b"Extra edits in Obsidian\n"
     user_copy.write_bytes(edited_copy)
-    ocr.reset_mock()
+    ocr.ai_provider.transcribe_handwriting.reset_mock()
 
     pages = [second, first] if reordered else [first, second]
     assert (
@@ -663,10 +662,7 @@ class TestMarkdownExporter:
         mock_provider.transcribe_handwriting.return_value = "## Heading\n\nProcessed text."
         mock_provider.cleanup_text.return_value = "## Heading\n\nProcessed text."
 
-        mock_ocr = MagicMock()
-        mock_ocr.use_ai = True
-        mock_ocr.ai_provider = mock_provider
-        mock_ocr.pdf_to_images.return_value = [Path("fake_image.png")]
+        mock_ocr = _mock_rasterization(tmp_path, mock_provider)
 
         exp = MarkdownExporter(
             output_dir=output_dir,

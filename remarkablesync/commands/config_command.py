@@ -80,7 +80,7 @@ def print_config_summary(cfg: dict, config_path=None) -> None:
     _row("Folders:", ", ".join(folders) if folders else "(all)")
     actions = cfg.get("sync_actions", [])
     _row("Actions:", ", ".join(actions))
-    if cfg.get("ocr_enabled"):
+    if "ocr" in actions:
         if cfg.get("output_dir"):
             _row_path("Markdown:", cfg.get("output_dir"))
         _row("Images:", "yes (_images/ folder)" if cfg.get("embed_images") else "no")
@@ -716,7 +716,6 @@ def _run_wizard(current, inquirer) -> int:
             "pdf_dir": pdf_dir,
             "folders": folders,
             "sync_actions": sync_actions,
-            "ocr_enabled": ocr_enabled,
             "output_dir": output_dir,
             "embed_images": embed_images,
             "ai_provider": ai_provider,

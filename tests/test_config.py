@@ -180,7 +180,6 @@ class TestConfigModule:
             "password_in_keyring": True,  # Flag only, actual password in keyring
             "folders": ["Work", "Personal"],
             "sync_actions": ["backup", "pdf", "ocr"],
-            "ocr_enabled": True,
             "ocr_output_dir": "",
             "output_dir": "~/Documents/Markdown/Notes",
             "pdf_dir": "~/Documents/RemarkableSync/PDF",
@@ -202,6 +201,21 @@ class TestConfigModule:
         assert loaded["password_in_keyring"] == test_config["password_in_keyring"]
         assert loaded["folders"] == test_config["folders"]
         assert "password" not in loaded  # Never stored in config
+
+    def test_legacy_ocr_enabled_is_ignored_on_load_and_save(self, tmp_path):
+        from remarkablesync.config import load_config, save_config
+
+        path = tmp_path / "config.json"
+        legacy = {"ocr_enabled": False, "sync_actions": ["ocr"]}
+        path.write_text(json.dumps(legacy), encoding="utf-8")
+
+        with patch("remarkablesync.config.get_config_path", return_value=path):
+            loaded = load_config()
+            assert "ocr_enabled" not in loaded
+            assert loaded["sync_actions"] == ["backup", "pdf", "ocr"]
+
+            save_config(legacy)
+            assert "ocr_enabled" not in json.loads(path.read_text(encoding="utf-8"))
 
     def test_load_merges_new_keys(self, tmp_path):
         """Config saved with older version (missing keys) gets defaults merged."""

@@ -235,7 +235,6 @@ class TestPrePostSyncCommands:
             "password": "",
             "folders": [],
             "sync_actions": ["backup"],
-            "ocr_enabled": False,
             "ocr_output_dir": "",
             "output_dir": "",
             "embed_images": True,
