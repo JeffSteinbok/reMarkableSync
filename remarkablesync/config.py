@@ -84,7 +84,6 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "password_in_keyring": False,  # Flag only - actual password in system keyring
     "folders": [],
     "sync_actions": ["backup", "pdf", "ocr"],
-    "ocr_enabled": False,
     "ocr_output_dir": "",
     "output_dir": "",
     "embed_images": True,
@@ -161,6 +160,7 @@ def load_config() -> Dict[str, Any]:
         if "output_dir" not in data and "vault_dir" in data:
             data["output_dir"] = data["vault_dir"]
         data.pop("vault_dir", None)
+        data.pop("ocr_enabled", None)
 
         # Security migration: move plaintext password to keyring
         needs_save = _migrate_plaintext_password(data)
@@ -245,6 +245,7 @@ def save_config(config: Dict[str, Any]) -> Path:
 
     # Create a copy to avoid modifying the original
     config_to_save = dict(config)
+    config_to_save.pop("ocr_enabled", None)
 
     # SECURITY: Never save plaintext passwords to disk
     if "password" in config_to_save:
