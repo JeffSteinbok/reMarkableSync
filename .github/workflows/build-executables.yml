@@ -87,3 +87,13 @@ jobs:
         with:
           name: reMarkableSync-macOS
           path: reMarkableSync-macOS.zip
+
+      - name: Build and verify macOS disk image
+        run: release/build_macos.sh
+
+      - name: Upload macOS disk image
+        uses: actions/upload-artifact@v7
+        with:
+          name: reMarkableSync-macOS-DMG
+          path: dist/reMarkableSync-macOS.dmg
+          if-no-files-found: error

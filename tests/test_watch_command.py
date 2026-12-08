@@ -2,8 +2,10 @@
 
 import logging
 import sys
+import threading
 from datetime import datetime
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
@@ -24,6 +26,11 @@ from remarkablesync.commands.watch_command import (
 )
 
 pytestmark = pytest.mark.usefixtures("runtime_dir")
+
+
+@pytest.fixture(autouse=True)
+def config_dir(monkeypatch, tmp_path):
+    monkeypatch.setattr("remarkablesync.config.get_config_dir", lambda: tmp_path / "config")
 
 
 def test_watch_keeps_both_locks_and_log_outside_backup(monkeypatch, tmp_path, runtime_dir):
@@ -48,7 +55,8 @@ def test_watch_keeps_both_locks_and_log_outside_backup(monkeypatch, tmp_path, ru
 
     assert run_watch_command(1, backup, run_once, log_level="NONE", use_systray=False) == 0
     log_file = get_log_dir() / "remarkablesync.log"
-    assert log_file.is_relative_to(runtime_dir)
+    assert lock_dir.is_relative_to(runtime_dir)
+    assert log_file.is_relative_to(tmp_path)
     assert log_file.exists()
     assert not list(backup.parent.glob("*.log"))
     assert not list(lock_dir.glob("*.lock"))
@@ -255,7 +263,9 @@ def test_status_window_poll_handles_close_on_tk_thread():
     window._root.after.assert_not_called()
 
 
-def test_watch_logs_status_startup_errors_before_first_sync(monkeypatch, tmp_path, runtime_dir):
+def test_watch_logs_status_startup_errors_before_first_sync(monkeypatch, tmp_path):
+    from remarkablesync.config import get_log_dir
+
     root_logger = logging.getLogger()
     monkeypatch.setattr(root_logger, "handlers", root_logger.handlers.copy())
     monkeypatch.setattr(root_logger, "level", root_logger.level)
@@ -279,7 +289,7 @@ def test_watch_logs_status_startup_errors_before_first_sync(monkeypatch, tmp_pat
     )
     try:
         assert run_watch_command(300, tmp_path / "backup", MagicMock(), log_level="NONE") == 0
-        log = (runtime_dir / "logs" / "remarkablesync.log").read_text(encoding="utf-8")
+        log = (get_log_dir() / "remarkablesync.log").read_text(encoding="utf-8")
         assert "Could not open Show Status" in log
         assert "ModuleNotFoundError" in log
         assert "Traceback" in log
@@ -312,6 +322,28 @@ def test_macos_icon_uses_template_rendering(monkeypatch):
     tray.apply_platform_icon_style()
 
     image.setTemplate_.assert_called_once_with(True)
+
+
+def test_macos_menu_rebuild_runs_on_main_thread(monkeypatch):
+    monkeypatch.setattr("remarkablesync.commands.watch_command.sys.platform", "darwin")
+    callbacks = []
+    app_helper = SimpleNamespace(callAfter=callbacks.append)
+    monkeypatch.setitem(sys.modules, "PyObjCTools", SimpleNamespace(AppHelper=app_helper))
+    tray = _WatchTray(mode="sync", enabled=True, interval=300)
+    original_menu = object()
+    updated_menu = object()
+    tray._icon = SimpleNamespace(menu=original_menu)
+    tray._build_menu = MagicMock(return_value=updated_menu)
+
+    worker = threading.Thread(target=tray.set_interval, args=(600,))
+    worker.start()
+    worker.join()
+
+    assert tray._icon.menu is original_menu
+    tray._build_menu.assert_not_called()
+    [update_menu] = callbacks
+    update_menu()
+    assert tray._icon.menu is updated_menu
 
 
 def test_macos_icon_removes_logo_background(monkeypatch):
