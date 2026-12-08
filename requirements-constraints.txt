@@ -105,7 +105,7 @@ tabulate==0.10.0
 tenacity==9.1.4
 tinycss2==1.5.1
 truststore==0.10.5 ; sys_platform != 'emscripten'
-twine==6.0.1
+twine==7.0.0
 typing-extensions==4.16.0
 typing-inspection==0.4.5
 urllib3==2.8.0
