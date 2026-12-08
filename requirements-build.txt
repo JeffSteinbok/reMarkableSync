@@ -1,10 +1,8 @@
-# Build tools used by the executable and PyPI release workflows
+# Build tools used by the executable release workflows and packaging tests
 pyinstaller
 pkgconf; sys_platform == "win32"
 setuptools
-wheel
 build
-twine
 
 # pip 25.3 introduced --build-constraint.
 pip>=25.3
