@@ -1,6 +1,6 @@
 # Constraints for the PyPI publish job (Python 3.11 on Linux).
 backports-tarfile==1.2.0
-build==1.3.0
+build==1.6.1
 certifi==2026.11.20
 cffi==2.1.1
 charset-normalizer==3.5.3
