@@ -16,4 +16,4 @@ types-paramiko>=5.1.0.20261125
 types-requests>=2.33.0.20261030
 
 # Packaging regression test
-build>=1.2
+build>=1.6.1
