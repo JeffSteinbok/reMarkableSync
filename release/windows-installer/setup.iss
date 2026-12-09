@@ -158,7 +158,9 @@ begin
   Result := True;
 
 #if IsDev = 1
-  if MsgBox(
+  // Explicit silent installs with /SUPPRESSMSGBOXES accept the warning.
+  // The interactive dialog still defaults to No.
+  if SuppressibleMsgBox(
        'WARNING: Unsigned Development Build' + #13#10 + #13#10 +
        'This installer was NOT signed with a code-signing certificate.' + #13#10 +
        'It was produced from a development or CI build and has not undergone' + #13#10 +
@@ -167,7 +169,8 @@ begin
        '(for example, a pull-request artifact from the official repository).' + #13#10 + #13#10 +
        'Do you want to continue with the installation?',
        mbConfirmation,
-       MB_YESNO or MB_DEFBUTTON2) = IDNO then
+       MB_YESNO or MB_DEFBUTTON2,
+       IDYES) = IDNO then
   begin
     Result := False;
   end;
