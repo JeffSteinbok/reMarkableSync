@@ -4,7 +4,7 @@
 ; Build locally (from the repo root):
 ;   iscc /DAppVersion=3.0.0 /DIsDev=1 release\windows-installer\setup.iss
 ;
-; Build a signed release (suppresses the unsigned-build warning):
+; Build the unsigned official release (suppresses the development-build warning):
 ;   iscc /DAppVersion=3.0.0 /DIsDev=0 release\windows-installer\setup.iss
 ;
 ; Prerequisites:
@@ -21,7 +21,7 @@
 #endif
 
 ; IsDev = 1  →  show an "unsigned development build" warning at startup
-; IsDev = 0  →  suppress the warning (use for properly code-signed releases)
+; IsDev = 0  →  suppress the development-build warning for official releases
 #ifndef IsDev
   #define IsDev 1
 #endif
@@ -42,6 +42,8 @@
 AppId={{E6F3A1B2-4C5D-4E6F-A7B8-9C0D1E2F3A4B}
 AppName={#AppName}
 AppVersion={#AppVersion}
+VersionInfoVersion={#AppVersion}
+VersionInfoProductTextVersion={#AppVersion}
 AppVerName={#AppName} {#AppVersion}
 AppPublisher={#AppPublisher}
 AppPublisherURL={#AppURL}

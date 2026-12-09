@@ -79,7 +79,7 @@ jobs:
         id: get_version
         run: |
           CURRENT_VERSION=$(grep -oP '__version__\s*=\s*"\K[0-9]+\.[0-9]+\.[0-9]+' remarkablesync/__version__.py)
-          echo "current_version=$CURRENT_VERSION" >> $GITHUB_OUTPUT
+          echo "current_version=$CURRENT_VERSION" >> "$GITHUB_OUTPUT"
           echo "Current version: $CURRENT_VERSION"
 
       - name: Calculate new version
@@ -104,7 +104,7 @@ jobs:
           esac
 
           NEW_VERSION="${major}.${minor}.${patch}"
-          echo "new_version=$NEW_VERSION" >> $GITHUB_OUTPUT
+          echo "new_version=$NEW_VERSION" >> "$GITHUB_OUTPUT"
           echo "New version: $NEW_VERSION"
 
       - name: Update version in remarkablesync/__version__.py
@@ -166,17 +166,20 @@ jobs:
   build-windows:
     needs: bump-version
     runs-on: windows-latest
+    permissions:
+      contents: read
     steps:
-      - name: Checkout code
+      - name: Checkout release tag
         uses: actions/checkout@v7
         with:
-          ref: main
-          fetch-depth: 0
+          ref: refs/tags/v${{ needs.bump-version.outputs.new_version }}
+          persist-credentials: false
 
-      - name: Fetch and checkout tag
-        run: |
-          git fetch --tags
-          git checkout v${{ needs.bump-version.outputs.new_version }}
+      - name: Verify tagged commit
+        shell: bash
+        env:
+          RELEASE_COMMIT: ${{ needs.bump-version.outputs.release_commit }}
+        run: test "$(git rev-parse HEAD)" = "$RELEASE_COMMIT"
 
       - name: Set up Python
         uses: actions/setup-python@v7
@@ -195,21 +198,58 @@ jobs:
       - name: Install Inno Setup
         run: choco install innosetup --no-progress -y
 
-      - name: Build Windows installer
+      - name: Build unsigned Windows installer
         run: |
           iscc /DAppVersion=${{ needs.bump-version.outputs.new_version }} /DIsDev=0 release\windows-installer\setup.iss
 
-      - name: Upload Windows artifacts
-        uses: actions/upload-artifact@v7
-        with:
-          name: reMarkableSync-Windows
-          path: reMarkableSync-Windows.zip
+      - name: Download previous stable Windows installer when available
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_VERSION: ${{ needs.bump-version.outputs.new_version }}
+        run: |
+          $tags = gh release list --repo $env:GITHUB_REPOSITORY --exclude-drafts --exclude-pre-releases --json tagName | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0) { throw 'Could not list published releases' }
+          $previous = $tags.tagName | Where-Object {
+            $_ -match '^v[0-9]+\.[0-9]+\.[0-9]+$' -and
+              [version]$_.Substring(1) -lt [version]$env:RELEASE_VERSION
+          } | Sort-Object { [version]$_.Substring(1) } -Descending | Select-Object -First 1
+          if ($previous) {
+            $name = "RemarkableSync-Setup-$($previous.Substring(1)).exe"
+            $assets = gh release view $previous --repo $env:GITHUB_REPOSITORY --json assets | ConvertFrom-Json
+            if ($LASTEXITCODE -ne 0) { throw "Could not inspect release $previous" }
+            if ($name -cin $assets.assets.name) {
+              gh release download $previous --repo $env:GITHUB_REPOSITORY --pattern $name --dir $env:RUNNER_TEMP
+              if ($LASTEXITCODE -ne 0) { throw "Could not download $name" }
+              "PREVIOUS_INSTALLER=$env:RUNNER_TEMP\$name" >> $env:GITHUB_ENV
+              "PREVIOUS_VERSION=$($previous.Substring(1))" >> $env:GITHUB_ENV
+            }
+          }
 
-      - name: Upload Windows installer artifact
+      - name: Smoke test Windows installation, upgrade and uninstall
+        timeout-minutes: 10
+        env:
+          RELEASE_VERSION: ${{ needs.bump-version.outputs.new_version }}
+        run: ./release/windows-installer/smoke.ps1
+
+      - name: Checksum Windows release assets
+        env:
+          RELEASE_VERSION: ${{ needs.bump-version.outputs.new_version }}
+        run: |
+          foreach ($file in @("RemarkableSync-Setup-$env:RELEASE_VERSION.exe", 'reMarkableSync-Windows.zip')) {
+            $digest = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$digest  $file`n" | Set-Content -LiteralPath "$file.sha256" -Encoding ascii -NoNewline
+          }
+
+      - name: Upload Windows release assets
         uses: actions/upload-artifact@v7
         with:
-          name: reMarkableSync-Windows-Installer
-          path: RemarkableSync-Setup-*.exe
+          name: windows-release-assets
+          path: |
+            RemarkableSync-Setup-${{ needs.bump-version.outputs.new_version }}.exe
+            RemarkableSync-Setup-${{ needs.bump-version.outputs.new_version }}.exe.sha256
+            reMarkableSync-Windows.zip
+            reMarkableSync-Windows.zip.sha256
+          if-no-files-found: error
 
   build-macos:
     needs: bump-version
@@ -219,11 +259,16 @@ jobs:
     permissions:
       contents: read
     steps:
-      - name: Checkout code
+      - name: Checkout release tag
         uses: actions/checkout@v7
         with:
-          ref: ${{ needs.bump-version.outputs.release_commit }}
+          ref: refs/tags/v${{ needs.bump-version.outputs.new_version }}
           persist-credentials: false
+
+      - name: Verify tagged commit
+        env:
+          RELEASE_COMMIT: ${{ needs.bump-version.outputs.release_commit }}
+        run: test "$(git rev-parse HEAD)" = "$RELEASE_COMMIT"
 
       - name: Set up Python
         uses: actions/setup-python@v7
@@ -254,20 +299,30 @@ jobs:
           MACOS_NOTARY_ISSUER_ID: ${{ secrets.MACOS_NOTARY_ISSUER_ID }}
         run: release/sign_macos.sh
 
-      - name: Upload macOS artifacts
-        uses: actions/upload-artifact@v7
-        with:
-          name: reMarkableSync-macOS
-          path: reMarkableSync-macOS.zip
+      - name: Smoke test the final macOS disk image
+        env:
+          REMARKABLESYNC_SMOKE_GUI: '1'
+          RELEASE_VERSION: ${{ needs.bump-version.outputs.new_version }}
+        run: release/build_macos.sh --smoke-only
 
-      - name: Upload verified macOS disk image to this workflow run
+      - name: Checksum macOS release assets
+        run: |
+          mv dist/reMarkableSync-macOS.dmg .
+          for file in reMarkableSync-macOS.dmg reMarkableSync-macOS.zip; do
+            shasum -a 256 "$file" > "$file.sha256"
+          done
+
+      - name: Upload macOS release assets
         uses: actions/upload-artifact@v7
         with:
-          name: reMarkableSync-macOS-DMG
-          path: dist/reMarkableSync-macOS.dmg
+          name: macos-release-assets
+          path: |
+            reMarkableSync-macOS.dmg
+            reMarkableSync-macOS.dmg.sha256
+            reMarkableSync-macOS.zip
+            reMarkableSync-macOS.zip.sha256
           if-no-files-found: error
 
-  # Create release with executables attached
   create-release:
     needs: [bump-version, build-windows, build-macos]
     runs-on: ubuntu-latest
@@ -275,20 +330,28 @@ jobs:
       contents: write
 
     steps:
-      - name: Download Windows artifact
+      - name: Download Windows release assets
         uses: actions/download-artifact@v8
         with:
-          name: reMarkableSync-Windows
+          name: windows-release-assets
 
-      - name: Download Windows installer artifact
+      - name: Download macOS release assets
         uses: actions/download-artifact@v8
         with:
-          name: reMarkableSync-Windows-Installer
+          name: macos-release-assets
 
-      - name: Download macOS artifact
-        uses: actions/download-artifact@v8
-        with:
-          name: reMarkableSync-macOS
+      - name: Verify release assets
+        env:
+          RELEASE_VERSION: ${{ needs.bump-version.outputs.new_version }}
+        run: |
+          for file in "RemarkableSync-Setup-$RELEASE_VERSION.exe" reMarkableSync-{Windows.zip,macOS.zip,macOS.dmg}; do
+            expected="$(sha256sum "$file")"
+            actual="$(cat "$file.sha256")"
+            if [[ "$actual" != "$expected" ]]; then
+              echo "::error::SHA-256 verification failed for $file"
+              exit 1
+            fi
+          done
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v3
@@ -302,10 +365,14 @@ jobs:
 
             #### Windows (Installer — recommended)
             Download `RemarkableSync-Setup-${{ needs.bump-version.outputs.new_version }}.exe` below and run it.
-            No Python or administrator rights required.  Installs per-user under
+            The installer is unsigned. No Python or administrator rights are required. It installs per-user under
             `%LocalAppData%\Programs\RemarkableSync`.
 
-            #### macOS (Homebrew — recommended)
+            #### macOS (signed and notarized disk image)
+            Open `reMarkableSync-macOS.dmg`, drag `RemarkableSync.app` into Applications,
+            then open it from Applications. Replace the existing app when upgrading.
+
+            #### macOS (Homebrew)
             ```bash
             brew tap jeffsteinbok/remarkablesync
             brew install remarkablesync
@@ -320,6 +387,9 @@ jobs:
             Download the appropriate package for your platform below:
             - **Windows**: Extract `reMarkableSync-Windows.zip` and run `RemarkableSync.exe` from the bundled `reMarkableSync` folder.
             - **macOS**: Extract `reMarkableSync-macOS.zip`, open Terminal in the extracted folder, and run `./reMarkableSync.sh`. Run `./reMarkableSync.sh config` for first-time setup.
+
+            Each download has a matching `.sha256` file for integrity verification.
+            The Windows portable ZIP keeps the asset name used by the existing WinGet manifests.
 
             ### Upgrading
 
@@ -337,8 +407,15 @@ jobs:
 
           files: |
             RemarkableSync-Setup-${{ needs.bump-version.outputs.new_version }}.exe
+            RemarkableSync-Setup-${{ needs.bump-version.outputs.new_version }}.exe.sha256
             reMarkableSync-Windows.zip
+            reMarkableSync-Windows.zip.sha256
+            reMarkableSync-macOS.dmg
+            reMarkableSync-macOS.dmg.sha256
             reMarkableSync-macOS.zip
+            reMarkableSync-macOS.zip.sha256
+          fail_on_unmatched_files: true
+          # Keep the release private until the complete draft is ready for publication.
           draft: true
           prerelease: false
         env:

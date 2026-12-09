@@ -74,8 +74,8 @@ secrets. Keep a backup only somewhere encrypted.
   reference them. Both jobs require manual dispatch from `main` and use
   the `macos-release` environment.
 - Both jobs have read-only repository permissions and use checkout without
-  persisting the GitHub token. The signing job checks out the release commit
-  SHA reported by the version bump job.
+  persisting the GitHub token. The signing job checks out the versioned tag
+  and verifies it resolves to the commit SHA reported by the version bump job.
 - The certificate is imported into a temporary keychain with a random
   password. The decoded `.p12` and `.p8` live in a private temporary
   directory. Both are deleted when the script exits, even after a failure.
@@ -121,7 +121,7 @@ reason here.
 
 ## Verification
 
-After stapling, the script runs:
+After stapling, the release workflow runs these checks:
 
 - `codesign --verify --deep --strict` on the app, and `codesign --verify` on
   the DMG.
@@ -130,21 +130,22 @@ After stapling, the script runs:
   `spctl --assess --type open --context context:primary-signature` on the DMG.
   Every assessment must succeed and report `source=Notarized Developer ID`.
   A security-disabled override fails verification.
-- The `build_macos.sh` smoke test, which runs a copy of the stapled app taken
-  from the DMG. Release CI enables the GUI smoke test to start the menu-bar
-  app and trigger a native menu refresh. The test fails if the app exits or
-  falls back to watch mode without a status icon.
 - The same `codesign`, `stapler` and `spctl` checks on the app inside the
   mounted, stapled DMG.
+- A lifecycle smoke test on the final stapled DMG. CI copies the app to a
+  temporary Applications directory, exercises same-version bundle replacement,
+  checks the bundle version, launches the installed menu-bar app, triggers a
+  native menu refresh, and removes the bundle. The test fails if the app exits
+  or falls back to watch mode without a status icon.
 
 A failure in any step fails the job and stops `create-release` from creating
 the draft release. If notarization rejects an artifact,
 the job log includes Apple's notarization log listing each rejected file.
 
-The verified DMG is uploaded to the workflow run as the
-`reMarkableSync-macOS-DMG` artifact. Attaching it to GitHub Releases is
-tracked separately in #43. The portable `reMarkableSync-macOS.zip` CLI
-package is still unsigned.
+The verified DMG and its SHA-256 sidecar are uploaded with the macOS portable
+ZIP in the `macos-release-assets` artifact. The release job verifies the hashes
+before attaching the files to the GitHub Release draft. The portable
+`reMarkableSync-macOS.zip` CLI package is unsigned.
 
 ### Manual check on a clean Mac
 
