@@ -38,6 +38,9 @@ with tempfile.TemporaryDirectory() as test_home:
             try:
                 status = app.wait(timeout=8)
             except subprocess.TimeoutExpired:
+                for line in log_path.read_text(encoding="utf-8").splitlines():
+                    if "Status icon disabled" in line:
+                        raise RuntimeError(f"The app fell back to watch mode without a tray: {line}")
                 print("Configured macOS app survived the watch menu refresh")
             else:
                 raise RuntimeError(f"The installed app exited during watch mode ({status})")
