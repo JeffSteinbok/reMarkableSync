@@ -125,24 +125,38 @@ PY
     fi
 }
 
+assess_notarized() {
+    local output
+    if ! output="$(spctl --assess --verbose=4 "$@" 2>&1)"; then
+        printf '%s\n' "$output" >&2
+        return 1
+    fi
+    printf '%s\n' "$output"
+    if [[ "$output" == *'override=security disabled'* ]] ||
+        ! grep -Fxq 'source=Notarized Developer ID' <<< "$output"; then
+        echo "::error::Gatekeeper did not confirm Notarized Developer ID." >&2
+        return 1
+    fi
+}
+
 # Staple the app before packaging so the copied app carries its own ticket.
 ditto -c -k --keepParent "$app" "$signing_dir/RemarkableSync.zip"
 notarize "$signing_dir/RemarkableSync.zip"
 xcrun stapler staple "$app"
 xcrun stapler validate "$app"
 codesign --verify --deep --strict --verbose=2 "$app"
-spctl --assess --type execute --verbose=4 "$app"
+assess_notarized --type execute "$app"
 
 # Use normal file creation permissions for the image and the installation smoke test.
 umask 022
-release/build_macos.sh --image-only
+REMARKABLESYNC_SMOKE_GUI=1 release/build_macos.sh --image-only
 "${sign[@]}" "$dmg"
 codesign --verify --verbose=2 "$dmg"
 notarize "$dmg"
 xcrun stapler staple "$dmg"
 xcrun stapler validate "$dmg"
 codesign --verify --verbose=2 "$dmg"
-spctl --assess --type open --context context:primary-signature --verbose=4 "$dmg"
+assess_notarized --type open --context context:primary-signature "$dmg"
 
 # Check the app exactly as users receive it from the stapled image.
 mount_dir="$signing_dir/mounted"
@@ -151,6 +165,6 @@ hdiutil attach -readonly -nobrowse -mountpoint "$mount_dir" "$dmg"
 mounted=true
 codesign --verify --deep --strict --verbose=2 "$mount_dir/RemarkableSync.app"
 xcrun stapler validate "$mount_dir/RemarkableSync.app"
-spctl --assess --type execute --verbose=4 "$mount_dir/RemarkableSync.app"
+assess_notarized --type execute "$mount_dir/RemarkableSync.app"
 hdiutil detach "$mount_dir"
 mounted=false

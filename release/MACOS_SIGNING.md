@@ -10,10 +10,10 @@ work is done by `release/sign_macos.sh`.
 Pull requests and the **Build Executables** workflow never see these secrets.
 They keep building ad-hoc signed test images with `release/build_macos.sh`.
 
-The release job does not fall back to an unsigned build. If any secret below
-is missing, the `build-macos` job fails before building the app and the draft
-release is not created. Releases stay blocked until the secrets exist.
-The version bump and tag are created before the macOS build runs.
+The release requires a signed build. If any secret below is missing,
+`check-macos-credentials` fails before the workflow bumps the version or
+pushes the release tag. The signing job validates and uses the credentials
+after the tag is created.
 
 ## One-time setup (repository owner)
 
@@ -51,8 +51,9 @@ DMG, not a `.pkg`, and DMGs are signed with the Application certificate.
 
 1. Go to **Settings > Environments** and create an environment named
    `macos-release`. Under **Deployment branches and tags**, choose
-   **Selected branches and tags** and add only `main`. Add required reviewers
-   too if you want to approve each release signing run.
+   **Selected branches and tags** and add only `main`. If you configure
+   required reviewers, the credential check and signing job both use this
+   environment.
 2. Add these **environment secrets** to `macos-release`. Do not add them as
    repository secrets.
 
@@ -69,13 +70,12 @@ secrets. Keep a backup only somewhere encrypted.
 
 ## How the secrets are protected
 
-- Only the `build-macos` job in `release.yml` references them. That workflow
-  runs only on manual dispatch from `main`, and the job uses the
-  `macos-release` environment. Workflows triggered by pull requests from forks
-  get no secrets at all.
-- The job checks out the commit SHA reported by the version bump job after
-  it creates the release tag. It has read-only repository permissions and
-  does not persist the GitHub token.
+- Only `check-macos-credentials` and `build-macos` in `release.yml`
+  reference them. Both jobs require manual dispatch from `main` and use
+  the `macos-release` environment.
+- Both jobs have read-only repository permissions and use checkout without
+  persisting the GitHub token. The signing job checks out the release commit
+  SHA reported by the version bump job.
 - The certificate is imported into a temporary keychain with a random
   password. The decoded `.p12` and `.p8` live in a private temporary
   directory. Both are deleted when the script exits, even after a failure.
@@ -96,13 +96,15 @@ requires. `codesign --deep` is used only to verify, never to sign.
 
 The app is signed with **no entitlements**. The hardened runtime blocks
 writable-and-executable memory, unsigned libraries and debugger attachment.
-RemarkableSync needs none of these:
+Release CI checks the native tray path on the Developer ID-signed build.
+The current signing configuration leaves these restrictions enabled:
 
 - **JIT or unsigned executable memory**
   (`com.apple.security.cs.allow-jit`, `allow-unsigned-executable-memory`):
   the bundled CPython interpreter runs without a JIT. The installed-app
-  smoke test below exercises pystray's PyObjC callbacks with the hardened
-  runtime enabled.
+  smoke test in release CI exercises pystray's PyObjC callbacks with the
+  hardened runtime enabled. The first successful signed run will confirm
+  the current entitlement set for that path.
 - **Library validation** (`com.apple.security.cs.disable-library-validation`):
   the app loads Apple system libraries and bundled dependencies. The bundled
   dependencies are all signed with the app's Team ID.
@@ -126,9 +128,14 @@ After stapling, the script runs:
 - `xcrun stapler validate` on the app and the DMG.
 - `spctl --assess --type execute` on the app, and
   `spctl --assess --type open --context context:primary-signature` on the DMG.
+  Every assessment must succeed and report `source=Notarized Developer ID`.
+  A security-disabled override fails verification.
 - The `build_macos.sh` smoke test, which runs a copy of the stapled app taken
-  from the DMG, and the same `codesign`, `stapler` and `spctl` checks on the
-  app inside the mounted, stapled DMG.
+  from the DMG. Release CI enables the GUI smoke test to start the menu-bar
+  app and trigger a native menu refresh. The test fails if the app exits or
+  falls back to watch mode without a status icon.
+- The same `codesign`, `stapler` and `spctl` checks on the app inside the
+  mounted, stapled DMG.
 
 A failure in any step fails the job and stops `create-release` from creating
 the draft release. If notarization rejects an artifact,
