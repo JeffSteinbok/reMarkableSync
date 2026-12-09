@@ -96,9 +96,11 @@ The script builds `dist/RemarkableSync.app` and
 `dist/reMarkableSync-macOS.dmg` for the build Python's architecture. It mounts
 the image and tests the executable from a copy of the app in a path with
 spaces. The Build Executables workflow uploads the disk image as
-`reMarkableSync-macOS-DMG`. Builds use PyInstaller's ad-hoc signing and need no
-certificates. The script marks the points for Developer ID signing and
-notarization (#41). Publishing the DMG in GitHub Releases is tracked in #43.
+`reMarkableSync-macOS-DMG`. Local and pull request builds use PyInstaller's
+ad-hoc signing and need no certificates. The Create Release workflow signs,
+notarizes and staples the app and DMG with `release/sign_macos.sh`; see
+[MACOS_SIGNING.md](MACOS_SIGNING.md) for the certificates and secrets it
+needs. Publishing the DMG in GitHub Releases is tracked in #43.
 
 From a logged-in macOS desktop session, run
 `REMARKABLESYNC_SMOKE_GUI=1 release/build_macos.sh` to also launch the copied
@@ -240,8 +242,8 @@ credentials stay in the user's macOS Keychain with the same service names.
 Replacing or removing the bundle leaves these locations and entries intact.
 
 Unsigned test images may be blocked by Gatekeeper when downloaded. Use a
-local build for the installation smoke test until #41 supplies signed and
-notarized artifacts.
+local build, or the signed and notarized DMG from a Create Release run, for
+the installation smoke test.
 
 ### Windows Distribution
 
@@ -340,11 +342,10 @@ pip install -r requirements.txt
 - Typical size: 20-30 MB
 - This is normal for self-contained applications with PDF rendering capabilities
 
-### macOS Code Signing (Optional)
-For professional distribution, consider signing the app:
-```bash
-codesign --deep --force --sign "Developer ID Application: Your Name" dist/RemarkableSync.app
-```
+### macOS Code Signing
+Release builds are signed and notarized in CI. See
+[MACOS_SIGNING.md](MACOS_SIGNING.md). Do not sign with `codesign --deep`,
+which signs nested code incorrectly for notarization.
 
 ### Windows Code Signing (Optional)
 For professional distribution, consider signing the executable with a code signing certificate.
