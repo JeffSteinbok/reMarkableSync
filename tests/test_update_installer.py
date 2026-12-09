@@ -1,8 +1,10 @@
 """Exercise installer updates without downloading or running release assets."""
 
+import base64
 import hashlib
 import io
 import json
+import plistlib
 import subprocess
 import urllib.error
 from contextlib import nullcontext
@@ -21,6 +23,9 @@ _MACOS = "reMarkableSync-macOS.dmg"
 _TAG = "v99.0.0"
 _INSTALLER = b"installer payload"
 _DIGEST = hashlib.sha256(_INSTALLER).hexdigest()
+_TEAM = "ABCDE12345"
+_PUBLISHER = "C" * 64
+_VERSION = "99.0.0"
 
 
 def release_asset(name, payload):
@@ -51,7 +56,8 @@ def github(monkeypatch):
     opener = Mock()
     opener.open.side_effect = lambda url, **kwargs: io.BytesIO(payloads[url.rsplit("/", 1)[-1]])
     monkeypatch.setattr(update_checker.urllib.request, "urlopen", api)
-    monkeypatch.setattr(update_installer.urllib.request, "build_opener", lambda *_: opener)
+    build_opener = Mock(return_value=opener)
+    monkeypatch.setattr(update_installer.urllib.request, "build_opener", build_opener)
     monkeypatch.setattr(update_checker, "_write_cache", Mock())
     return release, api, opener, payloads
 
@@ -60,6 +66,9 @@ def github(monkeypatch):
 def bundled(monkeypatch, tmp_path):
     monkeypatch.delenv("REMARKABLESYNC_DISABLE_UPDATE_INSTALL", raising=False)
     monkeypatch.setattr(update_installer, "bundled_platform", lambda: "win32")
+    monkeypatch.setattr(
+        update_installer, "_UPDATE_SIGNER_PINS", {"win32": _PUBLISHER, "darwin": _TEAM}
+    )
     monkeypatch.setattr(update_installer.tempfile, "tempdir", str(tmp_path))
     windows, macos = Mock(), Mock()
     monkeypatch.setattr(update_installer, "_handoff_windows", windows)
@@ -84,18 +93,25 @@ def test_cli_reviews_then_downloads_the_matching_assets(
     assert "pip install" not in result.output
     assert "SHA-256 verified" in result.output
     assert api.call_count == 1
+    factory = update_installer.urllib.request.build_opener
+    factory.assert_called_once()
+    (redirect_handler,) = factory.call_args.args
+    assert isinstance(redirect_handler, update_installer._AssetRedirects)
     assert [call.args[0].rsplit("/", 1)[-1] for call in opener.open.call_args_list] == [
         f"{filename}.sha256",
         filename,
     ]
     if target == "win32":
-        path, digest = windows.call_args.args
+        path, digest, signer, version = windows.call_args.args
         assert digest == _DIGEST
+        assert signer == _PUBLISHER
         macos.assert_not_called()
     else:
-        (path,) = macos.call_args.args
+        path, signer, version = macos.call_args.args
+        assert signer == _TEAM
         windows.assert_not_called()
     assert path.read_bytes() == _INSTALLER
+    assert version == _VERSION
 
 
 def test_declined_confirmation_does_not_download(github, bundled, tmp_path):
@@ -121,6 +137,26 @@ def test_policy_allows_check_and_blocks_install(github, bundled, monkeypatch):
     opener.open.assert_not_called()
 
 
+def test_unconfigured_signer_allows_check_and_blocks_install(github, bundled, monkeypatch):
+    _, _, opener, _ = github
+    monkeypatch.setitem(update_installer._UPDATE_SIGNER_PINS, "win32", None)
+    runner = CliRunner()
+    assert "Update available" in runner.invoke(check_update).output
+    install = runner.invoke(check_update, ["--install"], input="y\n")
+    assert install.exit_code == 1
+    assert "until the release signer is configured" in install.output
+    opener.open.assert_not_called()
+
+
+@pytest.mark.parametrize("version", ["98.0.0", "99.0", "99.0.0"])
+def test_installer_release_must_be_newer(github, bundled, monkeypatch, version):
+    release, _, opener, _ = github
+    monkeypatch.setattr(update_installer, "__version__", _VERSION)
+    with pytest.raises(UpdateError, match="newer than the running version"):
+        update_installer.install_release(Release(f"v{version}", version, "", release.assets))
+    opener.open.assert_not_called()
+
+
 def test_explicit_check_reports_network_failure(github):
     _, api, _, _ = github
     api.side_effect = urllib.error.URLError("offline")
@@ -134,6 +170,7 @@ def test_explicit_check_reports_network_failure(github):
     ("asset", "payload", "message"),
     [
         (_WINDOWS, b"short", "incomplete"),
+        (_WINDOWS, _INSTALLER + b"extra", "exceeded the published size"),
         (_WINDOWS, b"!" * len(_INSTALLER), "SHA-256 does not match"),
         (f"{_WINDOWS}.sha256", b"x" * len(f"{_DIGEST} *{_WINDOWS}\n"), "invalid"),
     ],
@@ -179,6 +216,30 @@ def test_untrusted_redirect_is_rejected():
         )
 
 
+@pytest.mark.parametrize(
+    "url",
+    [
+        f"https://github.com.example.org/JeffSteinbok/reMarkableSync/releases/download/{_TAG}/{_WINDOWS}",
+        f"https://github.com/other/reMarkableSync/releases/download/{_TAG}/{_WINDOWS}",
+        f"{__repository__}/releases/download/v98.0.0/{_WINDOWS}",
+        f"{__repository__}/releases/download/{_TAG}/{_WINDOWS}?download=1",
+        f"{__repository__}/releases/download/{_TAG}/{_WINDOWS}#file",
+        f"{__repository__.replace('https:', 'http:')}/releases/download/{_TAG}/{_WINDOWS}",
+    ],
+)
+def test_asset_rejects_unexpected_url(url):
+    asset = {**release_asset(_WINDOWS, _INSTALLER), "browser_download_url": url}
+    with pytest.raises(UpdateError, match="download URL"):
+        update_installer._asset(Release(_TAG, _VERSION, "", (asset,)), _WINDOWS)
+
+
+def test_oversize_checksum_is_rejected_before_download(github, tmp_path):
+    _, _, opener, _ = github
+    with pytest.raises(UpdateError, match="checksum file is too large"):
+        update_installer._download(tmp_path / _WINDOWS, ("installer", 12), ("sidecar", 4097))
+    opener.open.assert_not_called()
+
+
 def test_windows_invalid_signature_prevents_launch(monkeypatch, tmp_path):
     monkeypatch.setattr(update_installer, "_windows_system_dlls", nullcontext)
     execute = Mock(side_effect=subprocess.CalledProcessError(1, "powershell"))
@@ -186,7 +247,7 @@ def test_windows_invalid_signature_prevents_launch(monkeypatch, tmp_path):
     monkeypatch.setattr(update_installer.subprocess, "run", execute)
     monkeypatch.setattr(update_installer.subprocess, "Popen", launch)
     with pytest.raises(UpdateError, match="Authenticode"):
-        update_installer._handoff_windows(tmp_path / _WINDOWS, _DIGEST)
+        update_installer._handoff_windows(tmp_path / _WINDOWS, _DIGEST, _PUBLISHER, _VERSION)
     execute.assert_called_once()
     launch.assert_not_called()
 
@@ -199,12 +260,56 @@ def test_windows_launch_passes_verified_installer_and_parent_process(monkeypatch
     monkeypatch.setattr(update_installer.subprocess, "Popen", calls.launch)
     monkeypatch.setattr(update_installer, "getpid", lambda: 42)
     path = tmp_path / _WINDOWS
-    update_installer._handoff_windows(path, _DIGEST)
+    update_installer._handoff_windows(path, _DIGEST, _PUBLISHER, _VERSION)
     assert [entry[0] for entry in calls.mock_calls] == ["verify", "launch"]
     env = calls.launch.call_args.kwargs["env"]
     assert env["RMS_UPDATE_PATH"] == str(path)
     assert env["RMS_UPDATE_PID"] == "42"
     assert env["RMS_UPDATE_SHA256"] == _DIGEST
+    assert env["RMS_UPDATE_SIGNER"] == _PUBLISHER
+    assert env["RMS_UPDATE_VERSION"] == _VERSION
+    assert calls.verify.call_args.kwargs["env"] == env
+    verify_script, launch_script = (
+        base64.b64decode(call.call_args.args[0][-1]).decode("utf-16-le")
+        for call in (calls.verify, calls.launch)
+    )
+    for script in (verify_script, launch_script):
+        assert "$signature.SignerCertificate.RawData" in script
+        assert "$fingerprint -ne $env:RMS_UPDATE_SIGNER" in script
+        assert ".ProductVersion" in script
+        assert "$version -cne $env:RMS_UPDATE_VERSION" in script
+    assert launch_script.index("    Assert-UpdateIdentity") < launch_script.index("Start-Process")
+
+
+@pytest.mark.parametrize("tool", ["/usr/bin/codesign", "/usr/sbin/spctl"])
+def test_macos_invalid_dmg_signature_prevents_mount(monkeypatch, tmp_path, tool):
+    def command(args, **kwargs):
+        if args[0] == tool:
+            raise subprocess.CalledProcessError(1, args)
+        return subprocess.CompletedProcess(args, 0, stdout="")
+
+    execute = Mock(side_effect=command)
+    monkeypatch.setattr(update_installer.subprocess, "run", execute)
+    with pytest.raises(UpdateError, match="disk image’s trusted signature"):
+        update_installer._handoff_macos(tmp_path / _MACOS, _TEAM, _VERSION)
+    assert all(call.args[0][0] != "/usr/bin/hdiutil" for call in execute.call_args_list)
+
+
+def test_macos_wrong_team_prevents_mount(monkeypatch, tmp_path):
+    def command(args, **kwargs):
+        assert args[0] == "/usr/bin/codesign"
+        requirement = args[args.index("-R") + 1]
+        assert f'certificate leaf[subject.OU] = "{_TEAM}"' in requirement
+        signed_team = "OTHER12345"
+        if f'"{signed_team}"' not in requirement:
+            raise subprocess.CalledProcessError(1, args)
+        return subprocess.CompletedProcess(args, 0, stdout="")
+
+    execute = Mock(side_effect=command)
+    monkeypatch.setattr(update_installer.subprocess, "run", execute)
+    with pytest.raises(UpdateError, match="trusted signature"):
+        update_installer._handoff_macos(tmp_path / _MACOS, _TEAM, _VERSION)
+    execute.assert_called_once()
 
 
 def test_macos_invalid_app_signature_ejects_without_opening(monkeypatch, tmp_path):
@@ -218,23 +323,48 @@ def test_macos_invalid_app_signature_ejects_without_opening(monkeypatch, tmp_pat
     execute = Mock(side_effect=command)
     monkeypatch.setattr(update_installer.subprocess, "run", execute)
     with pytest.raises(UpdateError, match="application’s code signature"):
-        update_installer._handoff_macos(tmp_path / _MACOS)
+        update_installer._handoff_macos(tmp_path / _MACOS, _TEAM, _VERSION)
     commands = [call.args[0] for call in execute.call_args_list]
     assert commands[-1][:2] == ["/usr/bin/hdiutil", "detach"]
     assert all(args[0] != "/usr/bin/open" for args in commands)
 
 
-def test_macos_opens_verified_mount_in_finder(monkeypatch, tmp_path):
+@pytest.mark.parametrize(
+    ("version", "architecture", "error"),
+    [
+        (_VERSION, "arm64", None),
+        ("98.0.0", "arm64", "version does not match"),
+        (_VERSION, "x86_64", "incompatible"),
+    ],
+)
+def test_macos_handoff_checks_app_metadata(monkeypatch, tmp_path, version, architecture, error):
     def command(args, **kwargs):
         if args[1] == "attach":
-            (tmp_path / "image" / "RemarkableSync.app").mkdir()
-        return subprocess.CompletedProcess(args, 0, stdout="Mach-O 64-bit executable arm64")
+            contents = tmp_path / "image" / "RemarkableSync.app" / "Contents"
+            contents.mkdir(parents=True)
+            (contents / "Info.plist").write_bytes(
+                plistlib.dumps({"CFBundleShortVersionString": version})
+            )
+        return subprocess.CompletedProcess(
+            args, 0, stdout=f"Mach-O 64-bit executable {architecture}"
+        )
 
     execute = Mock(side_effect=command)
     monkeypatch.setattr(update_installer.platform, "machine", lambda: "arm64")
     monkeypatch.setattr(update_installer.subprocess, "run", execute)
-    update_installer._handoff_macos(tmp_path / _MACOS)
+    if error:
+        with pytest.raises(UpdateError, match=error):
+            update_installer._handoff_macos(tmp_path / _MACOS, _TEAM, _VERSION)
+    else:
+        update_installer._handoff_macos(tmp_path / _MACOS, _TEAM, _VERSION)
     commands = [call.args[0] for call in execute.call_args_list]
-    assert any("--deep" in args for args in commands[:-1])
+    app_check = next(args for args in commands if "-R" in args and args[-1].endswith(".app"))
+    requirement = app_check[app_check.index("-R") + 1]
+    assert f'certificate leaf[subject.OU] = "{_TEAM}"' in requirement
+    assert 'identifier "com.remarkablesync.app"' in requirement
+    if error:
+        assert commands[-1][:2] == ["/usr/bin/hdiutil", "detach"]
+        assert all(args[0] != "/usr/bin/open" for args in commands)
+        return
     assert commands[-1][0] == "/usr/bin/open"
     assert commands[-1][-1] == str(tmp_path / "image")

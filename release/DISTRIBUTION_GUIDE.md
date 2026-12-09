@@ -216,5 +216,10 @@ digest, optionally followed by the usual checksum output separator and the
 exact installer filename, as in `shasum -a 256 <installer>`. Do not publish a
 checksum from an intermediate build. The Windows installer requires trusted
 Authenticode signing. The macOS disk image and enclosed `RemarkableSync.app`
-must pass code signature and Gatekeeper verification. The installer update
-command refuses missing or invalid digests and signatures.
+must pass code signature and Gatekeeper verification. Before shipping installer
+updates, populate `_UPDATE_SIGNER_PINS` in `remarkablesync/update_installer.py`
+with the macOS Developer ID Team ID and the SHA-256 fingerprint of the Windows
+Authenticode signer certificate. Installer updates are unavailable for a
+platform until its signer pin is configured. The macOS app's
+`CFBundleShortVersionString` and Windows installer's textual `ProductVersion`
+must match the release version without the leading `v`.

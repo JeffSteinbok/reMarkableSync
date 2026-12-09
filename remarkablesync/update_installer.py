@@ -4,6 +4,7 @@ import base64
 import ctypes
 import hashlib
 import platform
+import plistlib
 import re
 import shlex
 import shutil
@@ -18,15 +19,21 @@ from http.client import HTTPException, IncompleteRead
 from os import environ, getpid
 from pathlib import Path
 from urllib.parse import urlsplit
+from xml.parsers.expat import ExpatError
 
 import click
 
-from remarkablesync.__version__ import __repository__
+from remarkablesync.__version__ import __repository__, __version__
 from remarkablesync.config import is_macos_app
-from remarkablesync.update_checker import Release, UpdateError
+from remarkablesync.update_checker import Release, UpdateError, _parse_version
 
 _INSTALL_POLICY = "REMARKABLESYNC_DISABLE_UPDATE_INSTALL"
 _DOWNLOAD_TIMEOUT = 30
+# Set these pins when issue #41 establishes the release signing identities.
+_UPDATE_SIGNER_PINS: dict[str, str | None] = {
+    "darwin": None,  # Developer ID Team ID
+    "win32": None,  # SHA-256 fingerprint of the Authenticode leaf certificate
+}
 _ASSET_HOSTS = {
     "github.com",
     "release-assets.githubusercontent.com",
@@ -39,8 +46,24 @@ _MACOS_DEVELOPER_ID = (
 )
 _WINDOWS_SIGNATURE = r"""
 $ErrorActionPreference = 'Stop'
-if ((Microsoft.PowerShell.Security\Get-AuthenticodeSignature -LiteralPath $env:RMS_UPDATE_PATH).Status -ne 'Valid') {
-    exit 1
+function Assert-UpdateIdentity {
+    $signature = Microsoft.PowerShell.Security\Get-AuthenticodeSignature -LiteralPath $env:RMS_UPDATE_PATH
+    if ($signature.Status -ne 'Valid') {
+        throw 'Installer Authenticode verification failed.'
+    }
+    $sha256 = [System.Security.Cryptography.SHA256]::Create()
+    try {
+        $fingerprint = [BitConverter]::ToString($sha256.ComputeHash($signature.SignerCertificate.RawData)).Replace('-', '')
+    } finally {
+        $sha256.Dispose()
+    }
+    if ($fingerprint -ne $env:RMS_UPDATE_SIGNER) {
+        throw 'Installer Authenticode publisher does not match the configured signer.'
+    }
+    $version = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($env:RMS_UPDATE_PATH).ProductVersion
+    if ($version -cne $env:RMS_UPDATE_VERSION) {
+        throw 'Installer product version does not match the release version.'
+    }
 }
 """
 _WINDOWS_INSTALL = r"""
@@ -62,9 +85,7 @@ try {
     if ($hash.Hash -ne $env:RMS_UPDATE_SHA256) {
         throw 'Installer SHA-256 verification failed.'
     }
-    if ((Microsoft.PowerShell.Security\Get-AuthenticodeSignature -LiteralPath $env:RMS_UPDATE_PATH).Status -ne 'Valid') {
-        throw 'Installer Authenticode verification failed.'
-    }
+    Assert-UpdateIdentity
     # The shipped Windows bundle is a PyInstaller executable plus its _internal directory.
     # Keep a runnable copy in case Setup fails after it starts replacing files.
     Write-Host 'Saving a recovery copy of the existing application...'
@@ -220,34 +241,37 @@ def _windows_system_dlls():
         kernel32.SetDllDirectoryW(ctypes.c_wchar_p(getattr(sys, "_MEIPASS", None)))
 
 
-def _handoff_windows(path: Path, digest: str) -> None:
+def _handoff_windows(path: Path, digest: str, signer: str, version: str) -> None:
     env = {
         **environ,
         "RMS_UPDATE_EXE": sys.executable,
         "RMS_UPDATE_PATH": str(path),
         "RMS_UPDATE_PID": str(getpid()),
         "RMS_UPDATE_SHA256": digest,
+        "RMS_UPDATE_SIGNER": signer,
+        "RMS_UPDATE_VERSION": version,
     }
     with _windows_system_dlls():
         _verify(
-            _powershell(_WINDOWS_SIGNATURE),
-            "Windows could not verify the installer’s Authenticode signature. "
-            "The installer must have a trusted signature.",
+            _powershell(_WINDOWS_SIGNATURE + "\nAssert-UpdateIdentity"),
+            "Windows could not verify the installer’s Authenticode signature, publisher "
+            "or product version.",
             env=env,
         )
         click.echo("The Windows setup wizard will open after this command exits.")
         subprocess.Popen(
-            _powershell(_WINDOWS_INSTALL, interactive=True),
+            _powershell(_WINDOWS_SIGNATURE + _WINDOWS_INSTALL, interactive=True),
             cwd=Path(environ.get("SystemRoot", r"C:\Windows")) / "System32",
             env=env,
             creationflags=getattr(subprocess, "CREATE_NEW_CONSOLE", 0),
         )
 
 
-def _handoff_macos(path: Path) -> None:
+def _handoff_macos(path: Path, signer: str, version: str) -> None:
+    requirement = f'{_MACOS_DEVELOPER_ID} and certificate leaf[subject.OU] = "{signer}"'
     signature_error = "macOS could not verify the disk image’s trusted signature."
     _verify(
-        ["/usr/bin/codesign", "--verify", "--strict", "-R", _MACOS_DEVELOPER_ID, str(path)],
+        ["/usr/bin/codesign", "--verify", "--strict", "-R", requirement, str(path)],
         signature_error,
     )
     _verify(
@@ -284,14 +308,33 @@ def _handoff_macos(path: Path) -> None:
         app = mount / "RemarkableSync.app"
         if not app.is_dir() or app.is_symlink():
             raise UpdateError("The macOS disk image does not contain RemarkableSync.app.")
+        app_signature_error = "macOS could not verify the application’s code signature."
         _verify(
             ["/usr/bin/codesign", "--verify", "--deep", "--strict", str(app)],
-            "macOS could not verify the application’s code signature.",
+            app_signature_error,
+        )
+        _verify(
+            [
+                "/usr/bin/codesign",
+                "--verify",
+                "--strict",
+                "-R",
+                f'{requirement} and identifier "com.remarkablesync.app"',
+                str(app),
+            ],
+            app_signature_error,
         )
         _verify(
             ["/usr/sbin/spctl", "--assess", "--type", "execute", str(app)],
             "macOS did not accept the application’s signature under Gatekeeper policy.",
         )
+        try:
+            with (app / "Contents" / "Info.plist").open("rb") as info:
+                metadata = plistlib.load(info)
+        except (OSError, ValueError, ExpatError, plistlib.InvalidFileException) as exc:
+            raise UpdateError("Could not read the macOS app version.") from exc
+        if not isinstance(metadata, dict) or metadata.get("CFBundleShortVersionString") != version:
+            raise UpdateError("The macOS app version does not match the release version.")
         binary = app / "Contents" / "MacOS" / "RemarkableSync"
         binary_info = _verify(
             ["/usr/bin/file", "-b", str(binary)], "Could not identify the macOS app architecture."
@@ -331,6 +374,17 @@ def install_release(release: Release) -> None:
         raise UpdateError(
             "Installer updates require a bundled Windows executable or native macOS app."
         )
+    signer = _UPDATE_SIGNER_PINS[target]
+    pin_pattern = r"[A-Z0-9]{10}" if target == "darwin" else r"[A-Fa-f0-9]{64}"
+    if not signer or not re.fullmatch(pin_pattern, signer):
+        raise UpdateError(
+            "Installer updates are unavailable until the release signer is configured."
+        )
+    # Pad omitted components so versions such as 3.0 and 3.0.0 compare equally.
+    available = (_parse_version(release.version) + (0, 0))[:3]
+    running = (_parse_version(__version__) + (0, 0))[:3]
+    if available <= running:
+        raise UpdateError("The installer release must be newer than the running version.")
     name = (
         f"RemarkableSync-Setup-{release.version}.exe"
         if target == "win32"
@@ -361,9 +415,9 @@ def install_release(release: Release) -> None:
         digest = _download(path, installer, checksum)
         click.echo("SHA-256 verified. Checking platform signature...")
         if target == "win32":
-            _handoff_windows(path, digest)
+            _handoff_windows(path, digest, signer, release.version)
         else:
-            _handoff_macos(path)
+            _handoff_macos(path, signer, release.version)
         handed_off = True
     except OSError as exc:
         raise UpdateError("Could not prepare or launch the installer.") from exc
