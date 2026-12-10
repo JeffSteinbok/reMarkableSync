@@ -201,6 +201,8 @@ jobs:
       - name: Build unsigned Windows installer
         run: |
           iscc /DAppVersion=${{ needs.bump-version.outputs.new_version }} /DIsDev=0 release\windows-installer\setup.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python release/windows-installer/normalize_product_version.py RemarkableSync-Setup-${{ needs.bump-version.outputs.new_version }}.exe ${{ needs.bump-version.outputs.new_version }}
 
       - name: Download previous stable Windows installer when available
         env:

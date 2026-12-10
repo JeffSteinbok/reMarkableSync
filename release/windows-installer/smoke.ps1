@@ -2,8 +2,9 @@
 $ErrorActionPreference = 'Stop'
 $version = $env:RELEASE_VERSION
 $installer = (Resolve-Path "RemarkableSync-Setup-$version.exe").Path
-if ((Get-Item -LiteralPath $installer).VersionInfo.ProductVersion -cne $version) {
-    throw "Installer ProductVersion does not match $version"
+$productVersion = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($installer).ProductVersion
+if ($productVersion -cne $version) {
+    throw "Installer ProductVersion '$productVersion' does not match '$version'"
 }
 
 $installDir = Join-Path $env:LOCALAPPDATA 'Programs\RemarkableSync'

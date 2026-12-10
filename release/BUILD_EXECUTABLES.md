@@ -161,15 +161,18 @@ setup wizard.  Build it after the PyInstaller step above.
 **Build a development installer** (shows an unsigned-build warning to users):
 ```cmd
 iscc /DAppVersion=3.0.0 /DIsDev=1 release\windows-installer\setup.iss
+python release\windows-installer\normalize_product_version.py RemarkableSync-Setup-3.0.0.exe 3.0.0
 ```
 
-**Build a release installer** (warning suppressed; use for code-signed builds):
+**Build the unsigned release installer**:
 ```cmd
 iscc /DAppVersion=3.0.0 /DIsDev=0 release\windows-installer\setup.iss
+python release\windows-installer\normalize_product_version.py RemarkableSync-Setup-3.0.0.exe 3.0.0
 ```
 
 The compiled installer (`RemarkableSync-Setup-<version>.exe`) is placed in
-`release\windows-installer\`.
+the repository root. The normalization step removes Inno Setup's trailing
+spaces from the textual `ProductVersion` before generating checksums.
 
 **Installer features**
 - Per-user installation under `%LocalAppData%\Programs\RemarkableSync` — no

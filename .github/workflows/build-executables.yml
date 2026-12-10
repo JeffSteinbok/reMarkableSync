@@ -45,6 +45,8 @@ jobs:
       - name: Build Windows installer
         run: |
           iscc /DAppVersion=${{ steps.get_version.outputs.version }} /DIsDev=1 release\windows-installer\setup.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python release/windows-installer/normalize_product_version.py RemarkableSync-Setup-${{ steps.get_version.outputs.version }}.exe ${{ steps.get_version.outputs.version }}
 
       - name: Smoke test Windows installation, reinstall and uninstall
         timeout-minutes: 10
