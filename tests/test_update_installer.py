@@ -8,6 +8,7 @@ import plistlib
 import subprocess
 import urllib.error
 from contextlib import nullcontext
+from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
@@ -74,6 +75,12 @@ def bundled(monkeypatch, tmp_path):
     monkeypatch.setattr(update_installer, "_handoff_windows", windows)
     monkeypatch.setattr(update_installer, "_handoff_macos", macos)
     return windows, macos
+
+
+@pytest.fixture
+def windows_mount_check(monkeypatch):
+    # Windows Python 3.11 cannot perform mount checks.
+    monkeypatch.setattr(Path, "is_mount", Mock(side_effect=NotImplementedError))
 
 
 @pytest.mark.parametrize(("target", "filename"), [("win32", _WINDOWS), ("darwin", _MACOS)])
@@ -166,6 +173,7 @@ def test_explicit_check_reports_network_failure(github):
     assert "latest version" not in result.output
 
 
+@pytest.mark.usefixtures("windows_mount_check")
 @pytest.mark.parametrize(
     ("asset", "payload", "message"),
     [
@@ -187,6 +195,7 @@ def test_bad_download_removes_temporary_files(github, bundled, tmp_path, asset, 
     assert not list(tmp_path.iterdir())
 
 
+@pytest.mark.usefixtures("windows_mount_check")
 def test_interrupted_download_removes_temporary_files(github, bundled, tmp_path):
     _, _, opener, payloads = github
     opener.open.side_effect = [io.BytesIO(payloads[f"{_WINDOWS}.sha256"]), KeyboardInterrupt]

@@ -14,7 +14,7 @@ import tempfile
 import unicodedata
 import urllib.error
 import urllib.request
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from http.client import HTTPException, IncompleteRead
 from os import environ, getpid
 from pathlib import Path
@@ -60,6 +60,9 @@ function Assert-UpdateIdentity {
     if ($fingerprint -ne $env:RMS_UPDATE_SIGNER) {
         throw 'Installer Authenticode publisher does not match the configured signer.'
     }
+    # Issue #43 (PR #158): textual ProductVersion must match the release tag with
+    # its optional leading 'v' removed. Keep the tag's exact numeric components
+    # (e.g. '1.2.3' for 'v1.2.3'), with no fourth component or suffix.
     $version = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($env:RMS_UPDATE_PATH).ProductVersion
     if ($version -cne $env:RMS_UPDATE_VERSION) {
         throw 'Installer product version does not match the release version.'
@@ -347,14 +350,14 @@ def _handoff_macos(path: Path, signer: str, version: str) -> None:
         )
         opened = True
     finally:
-        if (attached or mount.is_mount()) and not opened:
-            try:
+        try:
+            if not opened and (attached or mount.is_mount()):
                 _verify(
                     ["/usr/bin/hdiutil", "detach", str(mount)],
                     f"Could not eject the update disk image at {mount}. Eject it before retrying.",
                 )
-            except UpdateError as exc:
-                click.echo(str(exc), err=True)
+        except (OSError, UpdateError) as exc:
+            click.echo(str(exc), err=True)
     click.echo(
         "After this command exits, quit any running reMarkableSync app. "
         "Keep a copy of the current app, then use Finder to install RemarkableSync.app "
@@ -422,5 +425,8 @@ def install_release(release: Release) -> None:
     except OSError as exc:
         raise UpdateError("Could not prepare or launch the installer.") from exc
     finally:
-        if directory is not None and not handed_off and not (directory / "image").is_mount():
-            shutil.rmtree(directory, ignore_errors=True)
+        if directory is not None and not handed_off:
+            # If mount detection fails, preserve the directory and the original error.
+            with suppress(OSError):
+                if target != "darwin" or not (directory / "image").is_mount():
+                    shutil.rmtree(directory, ignore_errors=True)
