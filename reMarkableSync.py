@@ -101,7 +101,7 @@ def resolve_connection_options(cfg, host, use_wifi, wifi_host, use_cloud):
     }
 
 
-def print_header():
+def print_header(check_updates=True):
     """Print the application header using Rich, with a daily update check."""
     from rich.console import Console
     from rich.panel import Panel
@@ -127,6 +127,9 @@ def print_header():
     console.print(Panel(header, border_style=brand_blue, padding=(0, 2)))
     console.print(f"[dim]Log file:[/dim] [link=file://{log_file}]{log_file}[/link]")
     console.print()
+
+    if not check_updates:
+        return
 
     # Non-blocking daily update check (errors are silently ignored)
     try:
@@ -195,7 +198,10 @@ def cli(ctx, log_level):
     ctx.obj["log_level"] = log_level
     # Print header for all commands (unless it's --version which handles it itself)
     if ctx.invoked_subcommand and not ctx.resilient_parsing and not ctx.obj.get("macos_app"):
-        print_header()
+        if ctx.invoked_subcommand == "check-update":
+            print_header(check_updates=False)
+        else:
+            print_header()
 
 
 # ---------------------------------------------------------------------------
@@ -743,16 +749,27 @@ def test_md(
 
 
 @cli.command("check-update")
-def check_update():
+@click.option("--install", is_flag=True, help="Review and install a verified bundled update.")
+def check_update(install):
     """Check for a newer version of RemarkableSync."""
-    from remarkablesync.update_checker import check_for_update, format_update_message
+    from remarkablesync.update_checker import (
+        UpdateError,
+        check_latest_release,
+        format_update_message,
+    )
+    from remarkablesync.update_installer import install_release
 
     click.echo("Checking for updates...")
-    latest = check_for_update(force=True)
-    if latest:
-        click.echo(format_update_message(latest))
-    else:
-        click.echo(f"✓ You are running the latest version (v{__version__}).")
+    try:
+        release = check_latest_release()
+        if release is None:
+            click.echo(f"✓ You are running the latest version (v{__version__}).")
+            return
+        click.echo(format_update_message(release.version))
+        if install:
+            install_release(release)
+    except UpdateError as exc:
+        raise click.ClickException(str(exc)) from exc
 
 
 # ---------------------------------------------------------------------------

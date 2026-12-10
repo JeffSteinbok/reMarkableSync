@@ -6,11 +6,14 @@ so the check runs at most once per day.
 """
 
 import json
+import re
 import time
 import urllib.error
 import urllib.request
+from dataclasses import dataclass
+from http.client import HTTPException
 from pathlib import Path
-from typing import Optional, Tuple
+from typing import Any, Optional, Tuple
 
 from remarkablesync.__version__ import __repository__, __version__
 from remarkablesync.config import get_config_dir
@@ -20,6 +23,18 @@ _REPO_API = "https://api.github.com/repos/JeffSteinbok/RemarkableSync/releases/l
 
 # Minimum seconds between automatic update checks (24 hours)
 _CHECK_INTERVAL = 86400
+
+
+class UpdateError(Exception):
+    """An update could not be checked, verified, or handed to the installer."""
+
+
+@dataclass(frozen=True)
+class Release:
+    tag: str
+    version: str
+    notes: str
+    assets: tuple[dict[str, Any], ...]
 
 
 def _cache_path() -> Path:
@@ -43,7 +58,8 @@ def _read_cache() -> dict:
         return {}
     try:
         with open(path, "r", encoding="utf-8") as f:
-            return json.load(f)
+            data = json.load(f)
+            return data if isinstance(data, dict) else {}
     except (json.JSONDecodeError, OSError):
         return {}
 
@@ -51,32 +67,63 @@ def _read_cache() -> dict:
 def _write_cache(data: dict) -> None:
     """Write update-check result to the cache file."""
     path = _cache_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
     try:
+        path.parent.mkdir(parents=True, exist_ok=True)
         with open(path, "w", encoding="utf-8") as f:
             json.dump(data, f, indent=2)
     except OSError:
         pass
 
 
-def _fetch_latest_version() -> Optional[str]:
-    """Query GitHub Releases API for the latest release tag.
-
-    Returns the version string (without leading 'v') or None on failure.
-    """
+def fetch_latest_release() -> Release:
+    """Query GitHub's latest stable release and report network or metadata errors."""
+    req = urllib.request.Request(
+        _REPO_API,
+        headers={
+            "Accept": "application/vnd.github+json",
+            "User-Agent": f"RemarkableSync/{__version__}",
+        },
+    )
     try:
-        req = urllib.request.Request(
-            _REPO_API,
-            headers={
-                "Accept": "application/vnd.github+json",
-                "User-Agent": f"RemarkableSync/{__version__}",
-            },
-        )
-        with urllib.request.urlopen(req, timeout=5) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
-            tag = data.get("tag_name", "")
-            return tag.lstrip("v") if tag else None
-    except (urllib.error.URLError, OSError, json.JSONDecodeError, KeyError):
+        with urllib.request.urlopen(req, timeout=5) as response:
+            data = json.load(response)
+    except (OSError, HTTPException) as exc:
+        raise UpdateError(
+            "Could not check GitHub Releases. Check your connection, HTTPS proxy "
+            "or organization’s GitHub access and try again."
+        ) from exc
+    except ValueError as exc:
+        raise UpdateError("GitHub returned unreadable release data.") from exc
+
+    tag = data.get("tag_name") if isinstance(data, dict) else None
+    if not isinstance(tag, str) or not re.fullmatch(r"v?[0-9]+(?:\.[0-9]+){0,2}", tag):
+        raise UpdateError("GitHub returned an invalid release version.")
+    notes = data.get("body")
+    assets = data.get("assets")
+    return Release(
+        tag,
+        tag.removeprefix("v"),
+        notes if isinstance(notes, str) else "",
+        (
+            tuple(asset for asset in assets if isinstance(asset, dict))
+            if isinstance(assets, list)
+            else ()
+        ),
+    )
+
+
+def check_latest_release() -> Release | None:
+    """Check GitHub now, reporting failures and refreshing the notification cache."""
+    release = fetch_latest_release()
+    _write_cache({"last_check": time.time(), "latest_version": release.version})
+    return release if _parse_version(release.version) > _parse_version(__version__) else None
+
+
+def _fetch_latest_version() -> Optional[str]:
+    """Fetch the release version for the quiet startup notification."""
+    try:
+        return fetch_latest_release().version
+    except UpdateError:
         return None
 
 
@@ -98,7 +145,9 @@ def check_for_update(force: bool = False) -> Optional[str]:
         last_check = cache.get("last_check", 0)
         if now - last_check < _CHECK_INTERVAL:
             cached_latest = cache.get("latest_version")
-            if cached_latest and _parse_version(cached_latest) > _parse_version(__version__):
+            if isinstance(cached_latest, str) and _parse_version(cached_latest) > _parse_version(
+                __version__
+            ):
                 return cached_latest
             return None
 
@@ -117,9 +166,18 @@ def check_for_update(force: bool = False) -> Optional[str]:
 
 def format_update_message(latest_version: str) -> str:
     """Return a formatted update notification string."""
+    from remarkablesync.update_installer import bundled_platform, installation_enabled
+
+    if bundled_platform():
+        instructions = (
+            "  Run check-update --install to review and install the update.\n"
+            if installation_enabled()
+            else ""
+        )
+    else:
+        instructions = "  pip install --upgrade remarkablesync\n  brew upgrade remarkablesync\n"
     return (
         f"⬆ Update available: v{latest_version} (you have v{__version__})\n"
-        f"  pip install --upgrade remarkablesync\n"
-        f"  brew upgrade remarkablesync\n"
+        f"{instructions}"
         f"  Or download from: {__repository__}/releases/latest\n"
     )
