@@ -21,7 +21,7 @@ def test_macos_upload_uses_shared_packaging_action(workflow):
         index
         for index, step in enumerate(steps)
         if step.get("uses", "").startswith("actions/upload-artifact@")
-        and step["with"]["path"] == ARCHIVE
+        and ARCHIVE in step["with"]["path"].splitlines()
     ]
     assert package < upload
 

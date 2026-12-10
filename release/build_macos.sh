@@ -12,9 +12,9 @@ case "${1:-}" in
             exit 0
         fi
         ;;
-    --image-only) ;;
+    --image-only|--smoke-only) ;;
     *)
-        echo "Usage: $0 [--app-only|--image-only]" >&2
+        echo "Usage: $0 [--app-only|--image-only|--smoke-only]" >&2
         exit 2
         ;;
 esac
@@ -31,11 +31,14 @@ cleanup() {
 trap cleanup EXIT
 
 app="RemarkableSync.app"
-mkdir "$staging_dir/image" "$mount_dir"
-ditto "dist/$app" "$staging_dir/image/$app"
-ln -s /Applications "$staging_dir/image/Applications"
-hdiutil create -ov -format UDZO -volname RemarkableSync \
-    -srcfolder "$staging_dir/image" dist/reMarkableSync-macOS.dmg
+mkdir "$mount_dir"
+if [[ "${1:-}" != --smoke-only ]]; then
+    mkdir "$staging_dir/image"
+    ditto "dist/$app" "$staging_dir/image/$app"
+    ln -s /Applications "$staging_dir/image/Applications"
+    hdiutil create -ov -format UDZO -volname RemarkableSync \
+        -srcfolder "$staging_dir/image" dist/reMarkableSync-macOS.dmg
+fi
 
 # Exercise a copy of the app outside the checkout and the mounted image.
 hdiutil attach -readonly -nobrowse -mountpoint "$mount_dir" dist/reMarkableSync-macOS.dmg
@@ -43,6 +46,15 @@ mounted=true
 test "$(readlink "$mount_dir/Applications")" = /Applications
 install_dir="$staging_dir/Test Applications"
 ditto "$mount_dir/$app" "$install_dir/$app"
+if [[ "${1:-}" == --smoke-only ]]; then
+    # Finder replaces the bundle during a drag-to-Applications upgrade.
+    touch "$install_dir/$app/Contents/upgrade-smoke-marker"
+    rm -rf "${install_dir:?}/$app"
+    ditto "$mount_dir/$app" "$install_dir/$app"
+    test ! -e "$install_dir/$app/Contents/upgrade-smoke-marker"
+    test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' \
+        "$install_dir/$app/Contents/Info.plist")" = "$RELEASE_VERSION"
+fi
 hdiutil detach "$mount_dir"
 mounted=false
 (
@@ -56,3 +68,7 @@ mounted=false
         python "$repo_dir/release/smoke_macos_app.py" "$executable"
     fi
 )
+if [[ "${1:-}" == --smoke-only ]]; then
+    rm -rf "${install_dir:?}/$app"
+    test ! -e "$install_dir/$app"
+fi

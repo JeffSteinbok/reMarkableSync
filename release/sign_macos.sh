@@ -149,7 +149,7 @@ assess_notarized --type execute "$app"
 
 # Use normal file creation permissions for the image and the installation smoke test.
 umask 022
-REMARKABLESYNC_SMOKE_GUI=1 release/build_macos.sh --image-only
+release/build_macos.sh --image-only
 "${sign[@]}" "$dmg"
 codesign --verify --verbose=2 "$dmg"
 notarize "$dmg"

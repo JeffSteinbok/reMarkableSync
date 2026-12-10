@@ -37,7 +37,7 @@ jobs:
         shell: bash
         run: |
           VERSION=$(grep -oP '__version__\s*=\s*"\K[0-9]+\.[0-9]+\.[0-9]+' remarkablesync/__version__.py)
-          echo "version=$VERSION" >> $GITHUB_OUTPUT
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
       - name: Install Inno Setup
         run: choco install innosetup --no-progress -y
@@ -45,6 +45,14 @@ jobs:
       - name: Build Windows installer
         run: |
           iscc /DAppVersion=${{ steps.get_version.outputs.version }} /DIsDev=1 release\windows-installer\setup.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python release/windows-installer/normalize_product_version.py RemarkableSync-Setup-${{ steps.get_version.outputs.version }}.exe ${{ steps.get_version.outputs.version }}
+
+      - name: Smoke test Windows installation, reinstall and uninstall
+        timeout-minutes: 10
+        env:
+          RELEASE_VERSION: ${{ steps.get_version.outputs.version }}
+        run: ./release/windows-installer/smoke.ps1
 
       - name: Upload Windows artifacts
         uses: actions/upload-artifact@v7
@@ -90,6 +98,12 @@ jobs:
 
       - name: Build and verify macOS disk image
         run: release/build_macos.sh
+
+      - name: Smoke test the unsigned macOS disk image
+        run: |
+          RELEASE_VERSION="$(python -c 'from remarkablesync.__version__ import __version__; print(__version__)')"
+          export RELEASE_VERSION
+          release/build_macos.sh --smoke-only
 
       - name: Upload macOS disk image
         uses: actions/upload-artifact@v7

@@ -10,6 +10,25 @@ The in-repo Homebrew formula is a template whose URL and checksum the release
 workflow replaces before updating the tap. The WinGet manifests in
 `release/winget/` are a snapshot for v2.1.5.
 
+## Official release downloads
+
+The **Create Release** workflow builds from the version tag, verifies the
+installers and portable bundles, and attaches these files to the GitHub Release
+draft. Each file has a same-named `.sha256` sidecar.
+
+| Asset | Distribution |
+| --- | --- |
+| `RemarkableSync-Setup-X.Y.Z.exe` | Unsigned Windows per-user installer |
+| `reMarkableSync-macOS.dmg` | Developer ID-signed and notarized macOS app |
+| `reMarkableSync-Windows.zip` | Portable Windows bundle used by the WinGet manifests |
+| `reMarkableSync-macOS.zip` | Portable macOS CLI bundle |
+
+Windows CI installs the prior stable installer when available, upgrades to the
+candidate, launches its CLI and status UI, and uninstalls it. If the prior release
+has no installer, CI exercises a same-version reinstall. The unsigned Windows
+installer is for manual installation. The opt-in updater in #42 requires a
+trusted Authenticode signature and a configured signer pin.
+
 ## Overview
 
 The RemarkableSync project provides a unified command-line tool:
@@ -35,9 +54,8 @@ The project includes GitHub Actions workflows that automate the entire release p
 **What happens automatically:**
 - Version in `remarkablesync/__version__.py` is updated and committed
 - Git tag is created
-- GitHub Release is created
-- Executables are built for all platforms
-- Build artifacts are uploaded to the release
+- Installers and portable bundles are built and verified
+- A GitHub Release draft is created with binaries and SHA-256 sidecars attached
 
 ### Manual Release Creation with Automated Builds
 
@@ -143,15 +161,18 @@ setup wizard.  Build it after the PyInstaller step above.
 **Build a development installer** (shows an unsigned-build warning to users):
 ```cmd
 iscc /DAppVersion=3.0.0 /DIsDev=1 release\windows-installer\setup.iss
+python release\windows-installer\normalize_product_version.py RemarkableSync-Setup-3.0.0.exe 3.0.0
 ```
 
-**Build a release installer** (warning suppressed; use for code-signed builds):
+**Build the unsigned release installer**:
 ```cmd
 iscc /DAppVersion=3.0.0 /DIsDev=0 release\windows-installer\setup.iss
+python release\windows-installer\normalize_product_version.py RemarkableSync-Setup-3.0.0.exe 3.0.0
 ```
 
 The compiled installer (`RemarkableSync-Setup-<version>.exe`) is placed in
-`release\windows-installer\`.
+the repository root. The normalization step removes Inno Setup's trailing
+spaces from the textual `ProductVersion` before generating checksums.
 
 **Installer features**
 - Per-user installation under `%LocalAppData%\Programs\RemarkableSync` — no
