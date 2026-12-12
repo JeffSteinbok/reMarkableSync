@@ -295,14 +295,15 @@ def merge_pdfs(pdf_files: List[Path], output_file: Path) -> bool:
 
         writer = PdfWriter()
 
+        # Every selected input is required. Read them all before opening the
+        # destination so a missing cache entry cannot truncate a good export.
         for pdf_file in pdf_files:
-            if pdf_file.exists():
-                reader = PdfReader(str(pdf_file))
-                for page in reader.pages:
-                    writer.add_page(page)
-                # Object numbers are local to each input. Drop its translation
-                # table (and retained reader) once all its pages are cloned.
-                writer.reset_translation(reader)
+            reader = PdfReader(str(pdf_file))
+            for page in reader.pages:
+                writer.add_page(page)
+            # Object numbers are local to each input. Drop its translation
+            # table (and retained reader) once all its pages are cloned.
+            writer.reset_translation(reader)
 
         output_file.parent.mkdir(parents=True, exist_ok=True)
         with open(output_file, "wb") as f:
@@ -311,7 +312,7 @@ def merge_pdfs(pdf_files: List[Path], output_file: Path) -> bool:
         return output_file.exists() and output_file.stat().st_size > 0
 
     except Exception as e:
-        logging.debug(f"PDF merge failed: {e}")
+        logging.warning("PDF merge failed: %s", e)
         return False
 
 
