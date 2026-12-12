@@ -359,23 +359,24 @@ class TestMergePdfs:
         assert output.exists()
         assert output.stat().st_size > 0
 
-    def test_merge_skips_missing_files(self, tmp_path):
-        """merge_pdfs skips non-existent files."""
-        from pypdf import PdfWriter
-
-        pdf1 = tmp_path / "exists.pdf"
-        writer = PdfWriter()
-        writer.add_blank_page(width=612, height=792)
-        with open(pdf1, "wb") as f:
-            writer.write(f)
-
-        missing = tmp_path / "missing.pdf"
+    @pytest.mark.parametrize("missing_index", [0, 1, 2])
+    def test_missing_input_preserves_previous_export(self, tmp_path, missing_index):
+        paths = [tmp_path / f"page-{i}.pdf" for i in range(3)]
+        for path in paths:
+            _write_labeled_pdf(path, path.stem)
         output = tmp_path / "merged.pdf"
+        assert merge_pdfs(paths, output)
+        previous = output.read_bytes()
 
-        result = merge_pdfs([pdf1, missing], output)
+        # A cache entry can disappear after the notebook's inputs were selected.
+        paths[missing_index].unlink()
+        assert not merge_pdfs(paths, output)
+        assert output.read_bytes() == previous
 
-        assert result is True
-        assert output.exists()
+    def test_missing_only_input_creates_no_export(self, tmp_path):
+        output = tmp_path / "merged.pdf"
+        assert not merge_pdfs([tmp_path / "missing.pdf"], output)
+        assert not output.exists()
 
     def test_merge_empty_list(self, tmp_path):
         """merge_pdfs handles empty input list."""
