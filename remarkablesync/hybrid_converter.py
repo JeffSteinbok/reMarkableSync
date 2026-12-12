@@ -300,6 +300,9 @@ def merge_pdfs(pdf_files: List[Path], output_file: Path) -> bool:
                 reader = PdfReader(str(pdf_file))
                 for page in reader.pages:
                     writer.add_page(page)
+                # Object numbers are local to each input. Drop its translation
+                # table (and retained reader) once all its pages are cloned.
+                writer.reset_translation(reader)
 
         output_file.parent.mkdir(parents=True, exist_ok=True)
         with open(output_file, "wb") as f:
@@ -760,13 +763,19 @@ def convert_notebook(
                 if on_page_rendered is not None
                 else changed_page_ids is None
             )
-            if not cached_pdf.exists() or needs_copy:
+            # Existing PDFs are cached by position. Inserting or reordering
+            # files can leave a different source in an otherwise valid slot.
+            if (
+                needs_copy
+                or not cached_pdf.exists()
+                or _hash_file(pdf_file) != _hash_file(cached_pdf)
+            ):
                 if copy_existing_pdf(pdf_file, cached_pdf):
                     page_pdfs.append(cached_pdf)
                     results["pdfs_copied"] += 1
                     if on_page_rendered is not None:
                         on_page_rendered(cached_pdf.stem)
-                elif on_page_rendered is not None:
+                else:
                     results["failed_pages"].append(pdf_file)
             else:
                 page_pdfs.append(cached_pdf)
