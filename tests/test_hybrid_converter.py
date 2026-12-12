@@ -9,6 +9,7 @@ import pytest
 
 from remarkablesync.hybrid_converter import (
     _hash_file,
+    convert_notebook,
     copy_existing_pdf,
     find_notebooks,
     get_folder_hierarchy,
@@ -269,8 +270,73 @@ class TestHashFile:
         assert len(result) == 32
 
 
+def _write_labeled_pdf(path, label):
+    from reportlab.pdfgen.canvas import Canvas
+
+    canvas = Canvas(str(path))
+    canvas.drawString(50, 50, label)
+    canvas.save()
+
+
+def _assert_page_labels(path, labels):
+    from pypdf import PdfReader
+
+    pages = PdfReader(path).pages
+    assert [page.extract_text().strip() for page in pages] == labels
+    assert len({page.raw_get("/Contents").idnum for page in pages}) == len(labels)
+
+
 class TestMergePdfs:
     """Tests for merge_pdfs function."""
+
+    def test_merge_distinct_page_streams(self, tmp_path):
+        # Independent writers reuse the same source object numbers on every page.
+        paths = [tmp_path / f"page-{i}.pdf" for i in range(68)]
+        for path in paths:
+            _write_labeled_pdf(path, path.stem)
+
+        output = tmp_path / "merged.pdf"
+        assert merge_pdfs(paths, output)
+        _assert_page_labels(output, [path.stem for path in paths])
+
+    def test_merge_reordered_cached_and_new_pages(self, backup_dir, tmp_path, monkeypatch):
+        def render(source, target):
+            _write_labeled_pdf(target, source.stem)
+            return True
+
+        monkeypatch.setattr("remarkablesync.hybrid_converter.convert_v6_file_with_rmc", render)
+        files = backup_dir / "Notebooks"
+        content = files / "nb-001.content"
+        content.write_text(json.dumps({"pages": ["page1", "page2"]}))
+        notebook = next(nb for nb in find_notebooks(backup_dir) if nb["uuid"] == "nb-001")
+        convert_notebook(notebook, tmp_path, backup_dir)
+
+        _write_rm_file(files, "nb-001", "page3", 6)
+        order = ["page2", "page3", "page1"]
+        content.write_text(json.dumps({"cPages": {"pages": [{"id": p} for p in order]}}))
+        notebook = next(nb for nb in find_notebooks(backup_dir) if nb["uuid"] == "nb-001")
+        result = convert_notebook(notebook, tmp_path, backup_dir, changed_page_ids={"page3"})
+
+        assert result["v6_converted"] == 1
+        _assert_page_labels(result["output_files"][0], order)
+
+    def test_insert_pdf_before_cached_pdf(self, tmp_path):
+        first, second = tmp_path / "first.pdf", tmp_path / "second.pdf"
+        for path in (first, second):
+            _write_labeled_pdf(path, path.stem)
+        notebook = {
+            "uuid": "nb",
+            "name": "Notes",
+            "v5_files": [],
+            "v6_files": [],
+            "pdf_files": [second],
+        }
+        initial = convert_notebook(notebook, tmp_path, tmp_path)
+        _assert_page_labels(initial["output_files"][0], ["second"])
+
+        notebook["pdf_files"] = [first, second]
+        result = convert_notebook(notebook, tmp_path, tmp_path, changed_page_ids=set())
+        _assert_page_labels(result["output_files"][0], ["first", "second"])
 
     def test_merge_creates_output(self, tmp_path):
         """merge_pdfs creates output file from valid PDFs."""
