@@ -9,64 +9,36 @@ Use this checklist when creating a new release of RemarkableSync.
 - [ ] Review and update documentation if needed
 - [ ] Update CHANGELOG.md with new features and fixes (optional)
 
-## Creating the Release (Automated)
+## Creating the release
 
-### Option 1: Automated Version Bump (Recommended)
+Use [Create Release](https://github.com/JeffSteinbok/reMarkableSync/actions/workflows/release.yml)
+from `main`. Check the version in `remarkablesync/__version__.py` and select
+`patch`, `minor` or `major`. Both modes run lint and tests, push the version
+commit and annotated tag atomically, and build from that tag. A draft still
+consumes the version. A later stable release needs a new version and tag.
 
-1. **Trigger the Release Workflow**
-   - Go to: https://github.com/JeffSteinbok/RemarkableSync/actions/workflows/release.yml
-   - Click "Run workflow"
-   - Select the version bump type:
-     - `patch` (1.0.0 → 1.0.1) - Bug fixes
-     - `minor` (1.0.0 → 1.1.0) - New features (backward compatible)
-     - `major` (1.0.0 → 2.0.0) - Breaking changes
-   - Click "Run workflow"
+### Stable release (default)
 
-2. **What Happens Automatically**
-   - Version in `remarkablesync/__version__.py` is updated
-   - Changes are committed and pushed
-   - Git tag is created (e.g., `v1.0.1`)
-   - GitHub Release is created with the tag
-   - Build executables workflow is triggered automatically
-   - Executables are built and uploaded to the release
+- [ ] Leave `zip_prerelease` unchecked and confirm that the
+      [Apple signing credentials](MACOS_SIGNING.md) are available.
+- [ ] Run the workflow. Verify the draft contains the Windows installer,
+      signed and notarized macOS DMG, both portable ZIPs and four matching
+      SHA-256 sidecars before publishing.
 
-3. **Wait for Builds**
-   - Check the "Actions" tab to monitor progress
-   - Builds typically complete in 5-10 minutes
+### GitHub-only ZIP prerelease
 
-4. **Verify Release Artifacts**
-   - Download each platform package from the release
-   - Test at least one executable per platform
-   - Verify QUICK_START.md and README.md are included
-
-### Option 2: Manual Release Creation
-
-1. **Update Version Manually**
-   - Edit `remarkablesync/__version__.py` and update the version number
-   - Commit the change
-
-2. **Create a Git Tag**
-   ```bash
-   git tag -a v1.0.0 -m "Release version 1.0.0"
-   git push origin v1.0.0
-   ```
-
-3. **Create GitHub Release**
-   - Go to: https://github.com/JeffSteinbok/RemarkableSync/releases/new
-   - Select the tag you just created
-   - Release title: `RemarkableSync v1.0.0`
-   - Add release notes (see template below)
-   - Click "Publish release"
-
-4. **Wait for Automated Builds**
-   - GitHub Actions will automatically build executables
-   - Check the "Actions" tab to monitor progress
-   - Builds typically complete in 5-10 minutes
-
-5. **Verify Release Artifacts**
-   - Download each platform package
-   - Test at least one executable per platform
-   - Verify QUICK_START.md and README.md are included
+- [ ] For v4.0.0 from v3.1.2, choose `version_bump=major` and explicitly enable
+      `zip_prerelease=true`. Run only when authorized to push the version and tag.
+- [ ] Confirm both portable ZIP smoke tests passed. The installer and Apple
+      signing jobs must be skipped. The macOS ZIP has no Developer ID signature
+      and is not notarized. Gatekeeper may block launch.
+- [ ] Check the draft has exactly four uploaded assets, the Windows and macOS
+      ZIPs and their two sidecars. Download all four to one directory and run
+      `shasum -a 256 -c reMarkableSync-Windows.zip.sha256 reMarkableSync-macOS.zip.sha256`.
+- [ ] Retain the macOS warning and keep **Set as a pre-release** checked and
+      **Set as the latest release** off. Leave the draft unpublished until
+      approved. Publishing as a prerelease skips PyPI and Homebrew.
+      Never promote this draft to stable.
 
 ## Release Notes Template
 

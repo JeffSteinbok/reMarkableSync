@@ -12,6 +12,10 @@ on:
           - minor
           - major
         default: 'patch'
+      zip_prerelease:
+        description: 'GitHub-only ZIP prerelease (no installers, no Apple signing or notarization)'
+        type: boolean
+        default: false
 
 jobs:
   # Run linting before creating release
@@ -32,7 +36,7 @@ jobs:
 
   check-macos-credentials:
     needs: lint
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && !inputs.zip_prerelease
     runs-on: ubuntu-latest
     environment: macos-release
     permissions:
@@ -56,6 +60,12 @@ jobs:
   bump-version:
     runs-on: ubuntu-latest
     needs: [lint, test, check-macos-credentials]
+    # Only ZIP prereleases may proceed with the protected preflight skipped.
+    if: >-
+      !cancelled() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
+      needs.lint.result == 'success' && needs.test.result == 'success' &&
+      ((inputs.zip_prerelease && needs.check-macos-credentials.result == 'skipped') ||
+       (!inputs.zip_prerelease && needs.check-macos-credentials.result == 'success'))
     outputs:
       new_version: ${{ steps.calc_version.outputs.new_version }}
       release_commit: ${{ steps.push_release.outputs.release_commit }}
@@ -165,23 +175,27 @@ jobs:
   # Build executables after version bump
   build-windows:
     needs: bump-version
+    if: ${{ !inputs.zip_prerelease }}
     runs-on: windows-latest
     permissions:
       contents: read
     steps:
-      - name: Checkout release tag
+      - &checkout-release
+        name: Checkout release tag
         uses: actions/checkout@v7
         with:
           ref: refs/tags/v${{ needs.bump-version.outputs.new_version }}
           persist-credentials: false
 
-      - name: Verify tagged commit
+      - &verify-release
+        name: Verify tagged commit
         shell: bash
         env:
           RELEASE_COMMIT: ${{ needs.bump-version.outputs.release_commit }}
         run: test "$(git rev-parse HEAD)" = "$RELEASE_COMMIT"
 
-      - name: Set up Python
+      - &setup-python
+        name: Set up Python
         uses: actions/setup-python@v7
         with:
           python-version: '3.11'
@@ -255,27 +269,15 @@ jobs:
 
   build-macos:
     needs: bump-version
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && !inputs.zip_prerelease
     runs-on: macos-latest
     environment: macos-release
     permissions:
       contents: read
     steps:
-      - name: Checkout release tag
-        uses: actions/checkout@v7
-        with:
-          ref: refs/tags/v${{ needs.bump-version.outputs.new_version }}
-          persist-credentials: false
-
-      - name: Verify tagged commit
-        env:
-          RELEASE_COMMIT: ${{ needs.bump-version.outputs.release_commit }}
-        run: test "$(git rev-parse HEAD)" = "$RELEASE_COMMIT"
-
-      - name: Set up Python
-        uses: actions/setup-python@v7
-        with:
-          python-version: '3.11'
+      - *checkout-release
+      - *verify-release
+      - *setup-python
 
       - name: Install system dependencies
         run: |
@@ -327,6 +329,7 @@ jobs:
 
   create-release:
     needs: [bump-version, build-windows, build-macos]
+    if: ${{ !inputs.zip_prerelease }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -422,3 +425,110 @@ jobs:
           prerelease: false
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  # Separate jobs keep the portable builds out of the signing environment.
+  build-prerelease-zips:
+    needs: bump-version
+    if: ${{ !cancelled() && inputs.zip_prerelease && needs.bump-version.result == 'success' }}
+    strategy:
+      matrix:
+        include:
+          - os: windows-latest
+            platform: Windows
+          - os: macos-latest
+            platform: macOS
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+    steps:
+      - *checkout-release
+      - *verify-release
+      - *setup-python
+
+      - name: Install macOS system dependencies
+        if: runner.os == 'macOS'
+        run: brew install cairo pkg-config
+
+      - name: Install dependencies
+        shell: bash
+        run: |
+          python -m pip install -c requirements-constraints.txt --upgrade pip
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            pip install -c requirements-constraints.txt pkgconf
+          fi
+          pip install -c requirements-constraints.txt --build-constraint requirements-constraints.txt -r requirements.txt pyinstaller
+
+      - name: Build and verify Windows ZIP
+        if: runner.os == 'Windows'
+        uses: ./.github/actions/build-windows-zip
+
+      - name: Build and verify macOS ZIP
+        if: runner.os == 'macOS'
+        uses: ./.github/actions/build-macos-zip
+
+      - name: Checksum portable ZIP
+        shell: python
+        env:
+          ARCHIVE: reMarkableSync-${{ matrix.platform }}.zip
+        run: |
+          import hashlib
+          import os
+          from pathlib import Path
+
+          archive = Path(os.environ["ARCHIVE"])
+          with archive.open("rb") as source:
+              digest = hashlib.file_digest(source, "sha256").hexdigest()
+          archive.with_suffix(".zip.sha256").write_bytes(f"{digest}  {archive.name}\n".encode("ascii"))
+
+      - name: Upload portable ZIP and checksum
+        uses: actions/upload-artifact@v7
+        with:
+          name: portable-${{ matrix.platform }}
+          path: |
+            reMarkableSync-${{ matrix.platform }}.zip
+            reMarkableSync-${{ matrix.platform }}.zip.sha256
+          if-no-files-found: error
+
+  create-zip-prerelease:
+    needs: [bump-version, build-prerelease-zips]
+    if: >-
+      !cancelled() && inputs.zip_prerelease &&
+      needs.bump-version.result == 'success' && needs.build-prerelease-zips.result == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: portable-Windows
+      - uses: actions/download-artifact@v8
+        with:
+          name: portable-macOS
+
+      # Create only, so a rerun cannot replace assets on a published release.
+      - name: Verify portable ZIP checksums and create GitHub prerelease draft
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: v${{ needs.bump-version.outputs.new_version }}
+          NOTES: |
+            This GitHub-only prerelease includes portable ZIPs and SHA-256 checksums only.
+            Verify your ZIP against its matching `.sha256` file before extracting it.
+
+            **macOS warning:** The portable build has no Developer ID signature and is
+            not notarized by Apple. Gatekeeper may block it from launching.
+
+            - **Windows:** Extract `reMarkableSync-Windows.zip` and run `RemarkableSync.exe` inside the bundled `reMarkableSync` folder.
+            - **macOS:** Extract `reMarkableSync-macOS.zip` and run `./reMarkableSync.sh` in Terminal from the extracted folder.
+        run: |
+          assets=()
+          for file in reMarkableSync-{Windows,macOS}.zip; do
+            if ! sha256sum "$file" | cmp - "$file.sha256"; then
+              echo "::error::SHA-256 verification failed for $file"
+              exit 1
+            fi
+            assets+=("$file" "$file.sha256")
+          done
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --draft --prerelease --latest=false --title "Portable ZIP prerelease $TAG" \
+            --notes "$NOTES" "${assets[@]}"

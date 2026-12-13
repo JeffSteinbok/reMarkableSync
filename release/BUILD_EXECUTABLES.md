@@ -12,7 +12,7 @@ workflow replaces before updating the tap. The WinGet manifests in
 
 ## Official release downloads
 
-The **Create Release** workflow builds from the version tag, verifies the
+By default, **Create Release** builds from the version tag, verifies the
 installers and portable bundles, and attaches these files to the GitHub Release
 draft. Each file has a same-named `.sha256` sidecar.
 
@@ -22,6 +22,10 @@ draft. Each file has a same-named `.sha256` sidecar.
 | `reMarkableSync-macOS.dmg` | Developer ID-signed and notarized macOS app |
 | `reMarkableSync-Windows.zip` | Portable Windows bundle used by the WinGet manifests |
 | `reMarkableSync-macOS.zip` | Portable macOS CLI bundle |
+
+The [GitHub-only ZIP prerelease](RELEASE_CHECKLIST.md#github-only-zip-prerelease)
+includes only the two portable ZIPs and their checksums. The macOS ZIP is
+not notarized and Gatekeeper may block it from launching.
 
 Windows CI installs the prior stable installer when available, upgrades to the
 candidate, launches its CLI and status UI, and uninstalls it. If the prior release

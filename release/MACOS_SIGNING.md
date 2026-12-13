@@ -10,10 +10,15 @@ work is done by `release/sign_macos.sh`.
 Pull requests and the **Build Executables** workflow never see these secrets.
 They keep building ad-hoc signed test images with `release/build_macos.sh`.
 
-The release requires a signed build. If any secret below is missing,
+Stable releases require a signed build. If any secret below is missing,
 `check-macos-credentials` fails before the workflow bumps the version or
 pushes the release tag. The signing job validates and uses the credentials
 after the tag is created.
+
+The explicit [ZIP prerelease](RELEASE_CHECKLIST.md#github-only-zip-prerelease)
+skips both protected jobs. It builds no app or DMG and uses no Apple credentials.
+The portable macOS ZIP lacks Developer ID signing and notarization, so Gatekeeper
+may block launch.
 
 ## One-time setup (repository owner)
 
