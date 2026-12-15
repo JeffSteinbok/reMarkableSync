@@ -46,6 +46,7 @@ def run_pipeline(
     watch: bool = False,
     *,
     verify: bool = False,
+    inline_images: Optional[bool] = None,
 ) -> int:
     """Run the full pipeline: backup → PDF → OCR/AI → Markdown export.
 
@@ -65,6 +66,7 @@ def run_pipeline(
         use_ai_ocr: Use AI vision for handwriting recognition.
         tags: Comma-separated tags to add to every note's frontmatter.
         embed_images: Embed page image attachments in notes.
+        inline_images: Ask OCR to locate figures, falling back to the saved setting.
         host: Tablet USB IP/hostname.
         use_wifi: Use Wi-Fi connection.
         use_cloud: Download from reMarkable Cloud.
@@ -315,6 +317,10 @@ def run_pipeline(
         ocr_engine=ocr_engine,
         tags=tag_list,
         embed_images=embed_images,
+        inline_images=(
+            config.get("inline_images", False) if inline_images is None else inline_images
+        ),
+        attachment_folder=config.get("attachment_folder", ""),
     )
 
     if pending is None:

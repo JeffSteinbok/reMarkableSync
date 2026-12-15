@@ -69,7 +69,9 @@ class ClaudeProvider(BaseAIProvider):
     # Core methods
     # ------------------------------------------------------------------
 
-    def transcribe_handwriting(self, image_paths: List[Path], context: str = "") -> str:
+    def transcribe_handwriting(
+        self, image_paths: List[Path], context: str = "", *, inline_images: bool = False
+    ) -> str:
         """Send page images to Claude for handwriting recognition."""
         if not self.is_available():
             return ""
@@ -97,7 +99,7 @@ class ClaudeProvider(BaseAIProvider):
         if not content:
             return ""
 
-        prompt = get_transcription_prompt()
+        prompt = get_transcription_prompt(inline_images=inline_images)
         if context:
             prompt += f"\n\nNotebook context: {context}"
         content.append({"type": "text", "text": prompt})

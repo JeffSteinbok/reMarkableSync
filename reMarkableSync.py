@@ -438,6 +438,12 @@ def sync(
     flag_value=False,
     help="Do not embed page images in notes",
 )
+@click.option(
+    "--inline-images",
+    is_flag=True,
+    default=None,
+    help="Use AI OCR to place cropped drawings and images between paragraphs.",
+)
 @add_connection_options
 def md(
     backup_dir: Optional[Path],
@@ -458,6 +464,7 @@ def md(
     page: Optional[int],
     tags: str,
     embed_images: bool,
+    inline_images: Optional[bool],
     host: Optional[str],
     use_wifi: bool,
     wifi_host: Optional[str],
@@ -539,6 +546,7 @@ def md(
             page_filter=page,
             tags=tags,
             embed_images=embed_images,
+            inline_images=inline_images,
             verify=verify,
             **resolve_connection_options(cfg, host, use_wifi, wifi_host, use_cloud),
         )
