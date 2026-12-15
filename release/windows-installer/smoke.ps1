@@ -9,6 +9,7 @@ if ($productVersion -cne $version) {
 
 $installDir = Join-Path $env:LOCALAPPDATA 'Programs\RemarkableSync'
 $exe = Join-Path $installDir 'RemarkableSync.exe'
+$expectedHash = (Get-FileHash 'dist\reMarkableSync\RemarkableSync.exe').Hash
 $uninstaller = Join-Path $installDir 'unins000.exe'
 if (Test-Path -LiteralPath $installDir) {
     throw "Expected a clean installation directory: $installDir"
@@ -49,6 +50,9 @@ else {
 }
 
 Invoke-Installer $installer 'remarkablesync-upgrade'
+if ((Get-FileHash $exe).Hash -ne $expectedHash) {
+    throw 'Installed executable differs from the original build'
+}
 Assert-InstalledVersion $version
 & $exe status-ui-smoke-test
 if ($LASTEXITCODE -ne 0) { throw 'Installed status UI smoke test failed' }

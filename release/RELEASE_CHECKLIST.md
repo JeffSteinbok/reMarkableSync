@@ -20,18 +20,21 @@ consumes the version. A later stable release needs a new version and tag.
 ### Stable release (default)
 
 - [ ] Leave `zip_prerelease` unchecked and confirm that the
-      [Apple signing credentials](MACOS_SIGNING.md) are available.
-- [ ] Run the workflow. Verify the draft contains the Windows installer,
+      [Windows](WINDOWS_SIGNING.md) and [Apple](MACOS_SIGNING.md)
+      signing credentials are available.
+- [ ] Run the workflow. Verify the draft contains the signed Windows installer,
       signed and notarized macOS DMG, both portable ZIPs and four matching
       SHA-256 sidecars before publishing.
+- [ ] [Verify both Windows signatures](WINDOWS_SIGNING.md#release-gates)
+      against the approved certificate before publishing.
 
 ### GitHub-only ZIP prerelease
 
 - [ ] For v4.0.0 from v3.1.2, choose `version_bump=major` and explicitly enable
       `zip_prerelease=true`. Run only when authorized to push the version and tag.
-- [ ] Confirm both portable ZIP smoke tests passed. The installer and Apple
-      signing jobs must be skipped. The macOS ZIP has no Developer ID signature
-      and is not notarized. Gatekeeper may block launch.
+- [ ] Confirm both portable ZIP smoke tests passed. The installer and both
+      platforms' signing jobs must be skipped. The Windows ZIP is unsigned.
+      The macOS ZIP has no Developer ID signature or notarization. Gatekeeper may block launch.
 - [ ] Check the draft has exactly four uploaded assets, the Windows and macOS
       ZIPs and their two sidecars. Download all four to one directory and run
       `shasum -a 256 -c reMarkableSync-Windows.zip.sha256 reMarkableSync-macOS.zip.sha256`.
