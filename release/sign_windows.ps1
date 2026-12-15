@@ -1,9 +1,8 @@
 # Stable releases only. See WINDOWS_SIGNING.md for the protected environment.
-[CmdletBinding(DefaultParameterSetName='Sign')]
+[CmdletBinding()]
 param(
     [Parameter(Mandatory, ParameterSetName='Check')]
     [switch]$CheckCredentials,
-    [Parameter(Mandatory, ParameterSetName='Sign')]
     [Parameter(Mandatory, ParameterSetName='Verify')]
     [string]$Path,
     [Parameter(Mandatory, ParameterSetName='Verify')]
@@ -15,8 +14,11 @@ if ($env:WINDOWS_SIGNER_SHA256 -notmatch '\A[0-9a-fA-F]{64}\z') {
     throw 'Expected WINDOWS_SIGNER_SHA256 to contain a SHA-256 certificate fingerprint'
 }
 
-if (!$VerifyOnly) {
-    foreach ($name in 'AZURE_TENANT_ID', 'AZURE_CLIENT_ID', 'AZURE_CLIENT_SECRET') {
+if ($CheckCredentials) {
+    if ($env:HAS_WINDOWS_CLIENT_SECRET -ne 'true') {
+        throw 'Missing Windows signing credential: WINDOWS_CLIENT_SECRET'
+    }
+    foreach ($name in 'AZURE_TENANT_ID', 'AZURE_CLIENT_ID') {
         if ([string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable($name))) {
             throw "Missing Windows signing credential: $name"
         }
@@ -25,16 +27,7 @@ if (!$VerifyOnly) {
         $env:WINDOWS_CERTIFICATE_NAME -notmatch '\A[a-z0-9][a-z0-9-]{0,126}\z') {
         throw 'Missing or invalid Windows vault or certificate name'
     }
-    if ($CheckCredentials) { return }
-
-    # -kvm uses DefaultAzureCredential. Allow only the step's environment
-    # credentials, never pass the client secret on the command line.
-    $env:AZURE_TOKEN_CREDENTIALS = 'EnvironmentCredential'
-    & "$env:RUNNER_TEMP\signing\AzureSignTool.exe" sign -q -kvm `
-        -kvu "https://$env:WINDOWS_VAULT_NAME.vault.azure.net" -kvc $env:WINDOWS_CERTIFICATE_NAME `
-        -fd sha256 -tr http://timestamp.digicert.com -td sha256 $Path
-    if ($LASTEXITCODE -ne 0) { throw 'Windows signing or RFC 3161 timestamping failed' }
-    Remove-Item Env:AZURE_CLIENT_SECRET
+    return
 }
 
 # Use the Windows SDK's Authenticode policy. /tw returns a warning for a

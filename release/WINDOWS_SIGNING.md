@@ -41,19 +41,35 @@ builds and GitHub-only ZIP prereleases stay unsigned. Use the
 
 ## Release gates
 
-The read-only credential preflight checks presence and format before the
-version bump. It makes no signing request. Authentication, key access and
-trust are tested after tagging, so failures there can consume a version.
+The read-only credential preflight checks configuration before the version
+bump. For the client secret it receives only a flag indicating whether the
+value is nonempty. It makes no signing request. Whitespace-only credentials,
+authentication, key access and trust failures can still consume a version
+because signing happens after tagging.
 Do not move a tag or publish partial outputs.
 
 The Windows build verifies the checked-out tag against the bump job's commit.
 It installs [AzureSignTool 8.0.0](https://www.nuget.org/packages/AzureSignTool/8.0.0)
-with the runner's .NET SDK (10 or later). Only the preflight and two signing steps receive the
-client secret. The signer uses [environment credentials](https://learn.microsoft.com/en-us/dotnet/azure/sdk/authentication/credential-chains)
+with the runner's .NET SDK (10 or later). Only the two signing steps receive
+the client secret. They run inline from the runner's temporary directory
+with PowerShell profiles disabled and invoke the signer by absolute path.
+Dependency installation, tool setup, packaging, verification and smoke
+tests receive no client secret. The signer uses [environment credentials](https://learn.microsoft.com/en-us/dotnet/azure/sdk/authentication/credential-chains)
 and requests SHA-256 file and RFC 3161 timestamp digests. It signs the
 PyInstaller executable before packaging, then signs Setup after Inno Setup
 compilation and ProductVersion normalization. The ZIP contains the same
 signed executable as the installer.
+
+**Residual risk.** Steps in the Windows build share one runner. A compromised
+dependency or earlier build process could modify the signer, change the
+runner environment, replace an artifact or observe a later signing process.
+Review the toolchain and dependencies before approving the protected job.
+For stronger isolation, consider fresh signing runners with a controlled
+artifact handoff. During provisioning, evaluate GitHub OIDC federation with
+Entra scoped to this repository and the protected `windows-release` environment
+to replace the long-lived secret. That requires separate trust configuration,
+workflow permission and signer authentication changes. This workflow uses
+the client secret and grants no OIDC token permission to Windows jobs.
 
 [Windows SDK SignTool](https://learn.microsoft.com/en-us/windows/win32/seccrypto/signtool)
 checks Authenticode policy and timestamps. Any error or warning stops the job.

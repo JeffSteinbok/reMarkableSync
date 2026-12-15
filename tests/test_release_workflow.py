@@ -58,23 +58,54 @@ def test_only_explicit_zip_dispatch_can_skip_signing():
     assert stable["steps"][-1]["with"]["prerelease"] is False
 
 
-def test_windows_signing_is_scoped_and_precedes_packaging_and_upload():
+def test_only_two_profile_free_signer_invocations_receive_the_client_secret():
     preflight = JOBS["check-windows-credentials"]["steps"][-1]
     assert preflight["run"] == "./release/sign_windows.ps1 -CheckCredentials"
-    assert preflight["env"]["AZURE_CLIENT_SECRET"] == "${{ secrets.WINDOWS_CLIENT_SECRET }}"
-    script = (WORKFLOWS.parents[1] / "release/sign_windows.ps1").read_text(encoding="utf-8")
-    assert "-fd sha256 -tr http://timestamp.digicert.com -td sha256" in script
-    assert "-kvm" in script and "-kvs" not in script
+    assert (
+        preflight["env"]["HAS_WINDOWS_CLIENT_SECRET"]
+        == "${{ secrets.WINDOWS_CLIENT_SECRET != '' }}"
+    )
+    assert "AZURE_CLIENT_SECRET" not in preflight["env"]
+    # Count expanded YAML aliases too, including references in job/workflow env or action inputs.
+    assert str(RELEASE).count("secrets.WINDOWS_CLIENT_SECRET") == 3
+    steps = JOBS["build-windows"]["steps"]
+    for step in [preflight, *steps]:
+        if "secrets.WINDOWS_" in str(step) or "GH_TOKEN" in step.get("env", {}):
+            assert step["shell"] == "pwsh -NoLogo -NoProfile -NonInteractive -File {0}"
+    signers = [s for s in steps if "AZURE_CLIENT_SECRET" in s.get("env", {})]
+    assert [s["env"]["SIGN_TARGET"] for s in signers] == [
+        r"dist\reMarkableSync\RemarkableSync.exe",
+        "RemarkableSync-Setup-${{ needs.bump-version.outputs.new_version }}.exe",
+    ]
+    for step in signers:
+        assert step["working-directory"] == "${{ runner.temp }}"
+        assert step["env"]["AZURE_CLIENT_SECRET"] == "${{ secrets.WINDOWS_CLIENT_SECRET }}"
+        assert step["env"]["AZURE_TOKEN_CREDENTIALS"] == "EnvironmentCredential"
+        # Allow only the inline signer and its guards, never setup, checkout scripts or verification.
+        assert step["run"].splitlines() == [
+            "$ErrorActionPreference = 'Stop'",
+            "if ([string]::IsNullOrWhiteSpace($env:AZURE_CLIENT_SECRET)) { throw 'Missing client secret' }",
+            r'& "$env:RUNNER_TEMP\signing\AzureSignTool.exe" sign -q -kvm `',
+            '    -kvu "https://$env:WINDOWS_VAULT_NAME.vault.azure.net" -kvc $env:WINDOWS_CERTIFICATE_NAME `',
+            r'    -fd sha256 -tr http://timestamp.digicert.com -td sha256 "$env:GITHUB_WORKSPACE\$env:SIGN_TARGET"',
+            "exit $LASTEXITCODE",
+        ]
+
+
+def test_windows_signing_and_verification_precede_packaging_and_upload():
     steps = JOBS["build-windows"]["steps"]
     sign_exe, sign_setup = [s for s in steps if "AZURE_CLIENT_SECRET" in s.get("env", {})]
-    assert sign_exe["env"] == sign_setup["env"] == preflight["env"]
-    assert (
-        sign_exe["run"]
-        == r"./release/sign_windows.ps1 -Path dist\reMarkableSync\RemarkableSync.exe"
-    )
-    assert sign_setup["run"] == (
-        "./release/sign_windows.ps1 -Path RemarkableSync-Setup-${{ needs.bump-version.outputs.new_version }}.exe"
-    )
+    for step in (sign_exe, sign_setup):
+        verify = steps[steps.index(step) + 1]
+        assert verify["env"] == {"WINDOWS_SIGNER_SHA256": "${{ secrets.WINDOWS_SIGNER_SHA256 }}"}
+        assert (
+            verify["run"]
+            == "./release/sign_windows.ps1 -VerifyOnly -Path " + step["env"]["SIGN_TARGET"]
+        )
+    [setup] = [s for s in steps if "dotnet tool install" in s.get("run", "")]
+    assert setup["working-directory"] == "${{ runner.temp }}"
+    assert "AzureSignTool --version 8.0.0" in setup["run"]
+    assert steps.index(setup) < steps.index(sign_exe)
     [build] = [s for s in steps if "pyinstaller --clean" in s.get("run", "")]
     [installer] = [s for s in steps if "normalize_product_version.py" in s.get("run", "")]
     [package] = [s for s in steps if s.get("uses") == "./.github/actions/build-windows-zip"]
@@ -115,9 +146,9 @@ def test_windows_signing_guards_without_credentials_or_network():
     $env:WINDOWS_CERTIFICATE_NAME = 'certificate'
     $env:AZURE_TENANT_ID = 'tenant'
     $env:AZURE_CLIENT_ID = 'client'
-    $env:AZURE_CLIENT_SECRET = ''
-    Assert-Rejected { & $scriptPath -CheckCredentials } 'AZURE_CLIENT_SECRET'
-    $env:AZURE_CLIENT_SECRET = 'test-secret'
+    $env:HAS_WINDOWS_CLIENT_SECRET = 'false'
+    Assert-Rejected { & $scriptPath -CheckCredentials } 'WINDOWS_CLIENT_SECRET'
+    $env:HAS_WINDOWS_CLIENT_SECRET = 'true'
     & $scriptPath -CheckCredentials
 
     function Get-ChildItem { @{ FullName = 'Test-SignTool' } }
@@ -156,7 +187,6 @@ def test_windows_signing_guards_without_credentials_or_network():
         text=True,
     )
     assert result.returncode == 0, result.stderr
-    assert "test-secret" not in result.stdout + result.stderr
 
 
 def test_portable_jobs_require_both_tested_zips_without_signing():

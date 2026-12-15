@@ -72,10 +72,11 @@ jobs:
           persist-credentials: false
 
       - name: Require Windows release credentials
-        env: &windows-signing
+        shell: &windows-shell pwsh -NoLogo -NoProfile -NonInteractive -File {0}
+        env:
           AZURE_TENANT_ID: ${{ secrets.WINDOWS_TENANT_ID }}
           AZURE_CLIENT_ID: ${{ secrets.WINDOWS_CLIENT_ID }}
-          AZURE_CLIENT_SECRET: ${{ secrets.WINDOWS_CLIENT_SECRET }}
+          HAS_WINDOWS_CLIENT_SECRET: ${{ secrets.WINDOWS_CLIENT_SECRET != '' }}
           WINDOWS_VAULT_NAME: ${{ secrets.WINDOWS_VAULT_NAME }}
           WINDOWS_CERTIFICATE_NAME: ${{ secrets.WINDOWS_CERTIFICATE_NAME }}
           WINDOWS_SIGNER_SHA256: ${{ secrets.WINDOWS_SIGNER_SHA256 }}
@@ -236,15 +237,42 @@ jobs:
       - name: Install Inno Setup
         run: choco install innosetup --no-progress -y
 
-      - name: Install AzureSignTool
-        run: dotnet tool install --tool-path "$env:RUNNER_TEMP\signing" AzureSignTool --version 8.0.0
-
       - name: Build Windows executable
         run: pyinstaller --clean release/reMarkableSync.spec
 
-      - name: Sign and verify Windows executable
-        env: *windows-signing
-        run: ./release/sign_windows.ps1 -Path dist\reMarkableSync\RemarkableSync.exe
+      - name: Install AzureSignTool outside the checkout
+        shell: *windows-shell
+        working-directory: ${{ runner.temp }}
+        run: |
+          dotnet tool install --tool-path "$env:RUNNER_TEMP\signing" AzureSignTool --version 8.0.0
+          exit $LASTEXITCODE
+
+      # Keep the credential-bearing command in the workflow. Build tools
+      # have write access to scripts in the checkout.
+      - name: Sign Windows executable
+        shell: *windows-shell
+        working-directory: ${{ runner.temp }}
+        env:
+          SIGN_TARGET: dist\reMarkableSync\RemarkableSync.exe
+          AZURE_TENANT_ID: ${{ secrets.WINDOWS_TENANT_ID }}
+          AZURE_CLIENT_ID: ${{ secrets.WINDOWS_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.WINDOWS_CLIENT_SECRET }}
+          WINDOWS_VAULT_NAME: ${{ secrets.WINDOWS_VAULT_NAME }}
+          WINDOWS_CERTIFICATE_NAME: ${{ secrets.WINDOWS_CERTIFICATE_NAME }}
+          AZURE_TOKEN_CREDENTIALS: EnvironmentCredential
+        run: &sign-windows |
+          $ErrorActionPreference = 'Stop'
+          if ([string]::IsNullOrWhiteSpace($env:AZURE_CLIENT_SECRET)) { throw 'Missing client secret' }
+          & "$env:RUNNER_TEMP\signing\AzureSignTool.exe" sign -q -kvm `
+              -kvu "https://$env:WINDOWS_VAULT_NAME.vault.azure.net" -kvc $env:WINDOWS_CERTIFICATE_NAME `
+              -fd sha256 -tr http://timestamp.digicert.com -td sha256 "$env:GITHUB_WORKSPACE\$env:SIGN_TARGET"
+          exit $LASTEXITCODE
+
+      - name: Verify Windows executable
+        shell: *windows-shell
+        env: &windows-verification
+          WINDOWS_SIGNER_SHA256: ${{ secrets.WINDOWS_SIGNER_SHA256 }}
+        run: ./release/sign_windows.ps1 -VerifyOnly -Path dist\reMarkableSync\RemarkableSync.exe
 
       - name: Build Windows installer with signed executable
         run: |
@@ -252,9 +280,23 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python release/windows-installer/normalize_product_version.py RemarkableSync-Setup-${{ needs.bump-version.outputs.new_version }}.exe ${{ needs.bump-version.outputs.new_version }}
 
-      - name: Sign and verify normalized Windows installer
-        env: *windows-signing
-        run: ./release/sign_windows.ps1 -Path RemarkableSync-Setup-${{ needs.bump-version.outputs.new_version }}.exe
+      - name: Sign normalized Windows installer
+        shell: *windows-shell
+        working-directory: ${{ runner.temp }}
+        env:
+          SIGN_TARGET: RemarkableSync-Setup-${{ needs.bump-version.outputs.new_version }}.exe
+          AZURE_TENANT_ID: ${{ secrets.WINDOWS_TENANT_ID }}
+          AZURE_CLIENT_ID: ${{ secrets.WINDOWS_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.WINDOWS_CLIENT_SECRET }}
+          WINDOWS_VAULT_NAME: ${{ secrets.WINDOWS_VAULT_NAME }}
+          WINDOWS_CERTIFICATE_NAME: ${{ secrets.WINDOWS_CERTIFICATE_NAME }}
+          AZURE_TOKEN_CREDENTIALS: EnvironmentCredential
+        run: *sign-windows
+
+      - name: Verify normalized Windows installer
+        shell: *windows-shell
+        env: *windows-verification
+        run: ./release/sign_windows.ps1 -VerifyOnly -Path RemarkableSync-Setup-${{ needs.bump-version.outputs.new_version }}.exe
 
       - name: Package and smoke test signed Windows executable
         uses: ./.github/actions/build-windows-zip
@@ -262,6 +304,7 @@ jobs:
           prebuilt: 'true'
 
       - name: Download previous stable Windows installer when available
+        shell: *windows-shell
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_VERSION: ${{ needs.bump-version.outputs.new_version }}
@@ -291,6 +334,7 @@ jobs:
         run: ./release/windows-installer/smoke.ps1
 
       - name: Verify final Windows signatures and checksum release assets
+        shell: *windows-shell
         env:
           WINDOWS_SIGNER_SHA256: ${{ secrets.WINDOWS_SIGNER_SHA256 }}
           RELEASE_VERSION: ${{ needs.bump-version.outputs.new_version }}
