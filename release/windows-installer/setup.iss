@@ -4,8 +4,8 @@
 ; Build locally (from the repo root):
 ;   iscc /DAppVersion=3.0.0 /DIsDev=1 release\windows-installer\setup.iss
 ;
-; Build the unsigned official release (suppresses the development-build warning):
-;   iscc /DAppVersion=3.0.0 /DIsDev=0 release\windows-installer\setup.iss
+; Stable CI sets IsDev=0, embeds the signed executable, normalizes the
+; installer ProductVersion, then signs Setup. See release/WINDOWS_SIGNING.md.
 ;
 ; Prerequisites:
 ;   1. PyInstaller one-folder output must exist at  dist\reMarkableSync\

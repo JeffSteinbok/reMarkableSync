@@ -1,9 +1,14 @@
 name: Build and verify Windows ZIP
 description: Build the portable Windows ZIP and exercise its bundled status UI before upload.
+inputs:
+  prebuilt:
+    description: Package the signed release build without overwriting it.
+    default: 'false'
 runs:
   using: composite
   steps:
     - name: Build Windows executable
+      if: inputs.prebuilt != 'true'
       shell: pwsh
       run: |
         pyinstaller --clean release/reMarkableSync.spec
@@ -23,6 +28,9 @@ runs:
         $smokeDir = Join-Path $env:RUNNER_TEMP 'remarkablesync-status-smoke'
         Expand-Archive -Path reMarkableSync-Windows.zip -DestinationPath $smokeDir
         $exe = Join-Path $smokeDir 'reMarkableSync-Windows\reMarkableSync\RemarkableSync.exe'
+        if ((Get-FileHash $exe).Hash -ne (Get-FileHash 'dist\reMarkableSync\RemarkableSync.exe').Hash) {
+          throw 'Packaged executable differs from the original build'
+        }
         # Do not let a build-machine Python/Tcl installation mask missing bundle files.
         'PYTHONHOME', 'PYTHONPATH', 'TCL_LIBRARY', 'TK_LIBRARY' | ForEach-Object {
           Remove-Item "Env:$_" -ErrorAction SilentlyContinue

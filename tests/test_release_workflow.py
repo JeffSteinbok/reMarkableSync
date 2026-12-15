@@ -32,21 +32,131 @@ def test_only_explicit_zip_dispatch_can_skip_signing():
         assert JOBS[job]["environment"] == "macos-release"
         assert "!inputs.zip_prerelease" in JOBS[job]["if"]
         assert any("release/sign_macos.sh" in s.get("run", "") for s in JOBS[job]["steps"])
-    for job in ("build-windows", "create-release"):
-        assert JOBS[job]["if"] == "${{ !inputs.zip_prerelease }}"
+    for job in ("check-windows-credentials", "build-windows"):
+        assert JOBS[job]["environment"] == "windows-release"
+        assert JOBS[job]["if"] == (
+            "github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' "
+            "&& !inputs.zip_prerelease"
+        )
+        assert JOBS[job]["permissions"] == {"contents": "read"}
+        assert JOBS[job]["steps"][0]["with"]["persist-credentials"] is False
+    assert JOBS["create-release"]["if"] == "${{ !inputs.zip_prerelease }}"
 
     bump = JOBS["bump-version"]
-    assert bump["needs"] == ["lint", "test", "check-macos-credentials"]
+    assert bump["needs"] == ["lint", "test", "check-macos-credentials", "check-windows-credentials"]
     assert " ".join(bump["if"].split()) == (
         "!cancelled() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && "
         "needs.lint.result == 'success' && needs.test.result == 'success' && "
-        "((inputs.zip_prerelease && needs.check-macos-credentials.result == 'skipped') || "
-        "(!inputs.zip_prerelease && needs.check-macos-credentials.result == 'success'))"
+        "((inputs.zip_prerelease && needs.check-macos-credentials.result == 'skipped' && "
+        "needs.check-windows-credentials.result == 'skipped') || "
+        "(!inputs.zip_prerelease && needs.check-macos-credentials.result == 'success' && "
+        "needs.check-windows-credentials.result == 'success'))"
     )
     assert any("git push --atomic --force-with-lease" in s.get("run", "") for s in bump["steps"])
     stable = JOBS["create-release"]
     assert set(stable["needs"]) == {"bump-version", "build-windows", "build-macos"}
     assert stable["steps"][-1]["with"]["prerelease"] is False
+
+
+def test_windows_signing_is_scoped_and_precedes_packaging_and_upload():
+    preflight = JOBS["check-windows-credentials"]["steps"][-1]
+    assert preflight["run"] == "./release/sign_windows.ps1 -CheckCredentials"
+    assert preflight["env"]["AZURE_CLIENT_SECRET"] == "${{ secrets.WINDOWS_CLIENT_SECRET }}"
+    script = (WORKFLOWS.parents[1] / "release/sign_windows.ps1").read_text(encoding="utf-8")
+    assert "-fd sha256 -tr http://timestamp.digicert.com -td sha256" in script
+    assert "-kvm" in script and "-kvs" not in script
+    steps = JOBS["build-windows"]["steps"]
+    sign_exe, sign_setup = [s for s in steps if "AZURE_CLIENT_SECRET" in s.get("env", {})]
+    assert sign_exe["env"] == sign_setup["env"] == preflight["env"]
+    assert (
+        sign_exe["run"]
+        == r"./release/sign_windows.ps1 -Path dist\reMarkableSync\RemarkableSync.exe"
+    )
+    assert sign_setup["run"] == (
+        "./release/sign_windows.ps1 -Path RemarkableSync-Setup-${{ needs.bump-version.outputs.new_version }}.exe"
+    )
+    [build] = [s for s in steps if "pyinstaller --clean" in s.get("run", "")]
+    [installer] = [s for s in steps if "normalize_product_version.py" in s.get("run", "")]
+    [package] = [s for s in steps if s.get("uses") == "./.github/actions/build-windows-zip"]
+    assert package["with"]["prebuilt"] == "true"
+    composite = workflow("../actions/build-windows-zip/action.yml")
+    assert composite["inputs"]["prebuilt"]["default"] == "false"
+    assert composite["runs"]["steps"][0]["if"] == "inputs.prebuilt != 'true'"
+    assert steps.index(build) < steps.index(sign_exe) < steps.index(installer)
+    assert steps.index(installer) < steps.index(sign_setup) < steps.index(package)
+    verify, upload = steps[-2:]
+    assert verify["run"].count("sign_windows.ps1 -VerifyOnly") == 2
+    assert verify["run"].rindex("-VerifyOnly") < verify["run"].index("Get-FileHash")
+    assert upload["with"]["name"] == "windows-release-assets"
+    assert not any(step.get("continue-on-error") for step in steps)
+    for job in (BUILD, workflow("build-executables.yml")["jobs"]["build-windows"]):
+        assert "prebuilt" not in str(job)
+        assert "windows-release" not in str(job)
+        assert "secrets.WINDOWS_" not in str(job)
+
+
+@pytest.mark.skipif(not shutil.which("pwsh"), reason="Needs PowerShell 7")
+def test_windows_signing_guards_without_credentials_or_network():
+    # Stub the SDK and the signature result. Never invoke the signing operation.
+    checks = r"""
+    $ErrorActionPreference = 'Stop'
+    $scriptPath = './release/sign_windows.ps1'
+    function Assert-Rejected($Operation, $Expected) {
+        try { & $Operation }
+        catch {
+            if ($_.Exception.Message -notlike "*$Expected*") { throw }
+            return
+        }
+        throw "Expected rejection: $Expected"
+    }
+
+    $env:WINDOWS_SIGNER_SHA256 = 'A' * 64
+    $env:WINDOWS_VAULT_NAME = 'vault'
+    $env:WINDOWS_CERTIFICATE_NAME = 'certificate'
+    $env:AZURE_TENANT_ID = 'tenant'
+    $env:AZURE_CLIENT_ID = 'client'
+    $env:AZURE_CLIENT_SECRET = ''
+    Assert-Rejected { & $scriptPath -CheckCredentials } 'AZURE_CLIENT_SECRET'
+    $env:AZURE_CLIENT_SECRET = 'test-secret'
+    & $scriptPath -CheckCredentials
+
+    function Get-ChildItem { @{ FullName = 'Test-SignTool' } }
+    function Test-SignTool {
+        if (($args -join ' ') -ne 'verify /pa /all /tw file.exe') { throw 'Wrong SDK options' }
+        $global:LASTEXITCODE = $toolStatus
+    }
+    function Get-AuthenticodeSignature { $signature }
+    $cert = [pscustomobject]@{}
+    $cert | Add-Member ScriptMethod GetCertHashString { 'A' * 64 }
+    $signature = [pscustomobject]@{
+        Status = 'Valid'
+        SignatureType = 'Authenticode'
+        SignerCertificate = $cert
+        TimeStamperCertificate = $true
+    }
+    $verify = { & $scriptPath -VerifyOnly -Path file.exe }
+    $toolStatus = 0
+    & $verify
+    $toolStatus = 2
+    Assert-Rejected $verify 'SignTool verification failed'
+    $toolStatus = 0
+    $signature.TimeStamperCertificate = $null
+    Assert-Rejected $verify 'timestamped Authenticode'
+    $signature.TimeStamperCertificate = $true
+    $signature.Status = 'HashMismatch'
+    Assert-Rejected $verify 'timestamped Authenticode'
+    $signature.Status = 'Valid'
+    $env:WINDOWS_SIGNER_SHA256 = 'B' * 64
+    Assert-Rejected $verify 'Unexpected Windows signing certificate'
+    """
+    result = subprocess.run(
+        ["pwsh", "-NoProfile", "-NonInteractive", "-Command", checks],
+        cwd=WORKFLOWS.parents[1],
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "test-secret" not in result.stdout + result.stderr
 
 
 def test_portable_jobs_require_both_tested_zips_without_signing():
