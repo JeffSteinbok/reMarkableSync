@@ -61,7 +61,9 @@ class GoogleProvider(BaseAIProvider):
     # Core methods
     # ------------------------------------------------------------------
 
-    def transcribe_handwriting(self, image_paths: List[Path], context: str = "") -> str:
+    def transcribe_handwriting(
+        self, image_paths: List[Path], context: str = "", *, inline_images: bool = False
+    ) -> str:
         """Send page images to Gemini for handwriting recognition."""
         if not self.is_available():
             return ""
@@ -73,7 +75,7 @@ class GoogleProvider(BaseAIProvider):
             return ""
 
         content: list = []
-        prompt = get_transcription_prompt()
+        prompt = get_transcription_prompt(inline_images=inline_images)
         if context:
             prompt += f"\n\nNotebook context: {context}"
         content.append(prompt)

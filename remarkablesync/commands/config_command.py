@@ -31,6 +31,14 @@ def _print_status_message(message: str, success: bool = True) -> None:
     console.print()
 
 
+def _image_summary(cfg: dict) -> str:
+    if not cfg.get("embed_images"):
+        return "no"
+    if cfg.get("inline_images"):
+        return f"inline ({cfg.get('attachment_folder') or 'Obsidian subfolder or _images'})"
+    return f"yes ({cfg.get('attachment_folder') or '_images'}/ folder)"
+
+
 def print_config_summary(cfg: dict, config_path=None) -> None:
     """Print a formatted config summary with aligned labels and clickable paths."""
     from rich.console import Console
@@ -83,7 +91,7 @@ def print_config_summary(cfg: dict, config_path=None) -> None:
     if "ocr" in actions:
         if cfg.get("output_dir"):
             _row_path("Markdown:", cfg.get("output_dir"))
-        _row("Images:", "yes (_images/ folder)" if cfg.get("embed_images") else "no")
+        _row("Images:", _image_summary(cfg))
         _row("AI:", f"{cfg.get('ai_provider', 'github')} ({cfg.get('ai_model', '')})")
         # Show custom instructions status
         custom_path = cfg.get("ocr_custom_instructions", "")
@@ -764,7 +772,7 @@ def _run_wizard(current, inquirer) -> int:
     click.echo(f"  Actions:    {', '.join(sync_actions)}")
     if ocr_enabled:
         console.print(Text("  Markdown:   ") + _path_link(output_dir))
-        click.echo(f"  Images:     {'yes (_images/ folder)' if embed_images else 'no'}")
+        click.echo(f"  Images:     {_image_summary(config)}")
         click.echo(f"  AI:         {ai_provider} ({ai_model})")
         has_token = bool(github_token or claude_api_key or google_api_key)
         click.echo(f"  Token:      {'OK - saved in keyring' if has_token else '(not set)'}")
