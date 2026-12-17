@@ -120,3 +120,20 @@ def test_publish_requires_merged_release_pr_and_exact_checkout(base):
             release_version.verify_release(REPO, sha, "1.2.4", [{**pr, **change}])
     with pytest.raises(ValueError):
         release_version.verify_release(REPO, sha, "1.2.5", [pr])
+
+
+WORKFLOWS = Path(__file__).resolve().parents[1] / ".github" / "workflows"
+
+
+def test_release_automation_only_opens_a_pull_request():
+    text = (WORKFLOWS / "release.yml").read_text(encoding="utf-8")
+    assert "refs/heads/$BRANCH" in text
+    assert "VERSION_BUMP" not in text
+    assert "HEAD:refs/heads/main" not in text and "--tags" not in text
+
+
+def test_publish_release_tags_only_a_verified_merge():
+    text = (WORKFLOWS / "publish-release.yml").read_text(encoding="utf-8")
+    assert "VERSION_BUMP" not in text
+    assert 'release_version.py" verify' in text
+    assert "tag-release" in text and "refs/tags/$TAG" in text

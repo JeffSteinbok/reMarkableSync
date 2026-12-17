@@ -13,16 +13,22 @@ Use this checklist when creating a new release of RemarkableSync.
 
 Use [Create Release](https://github.com/JeffSteinbok/reMarkableSync/actions/workflows/release.yml)
 from `main`. Check the version in `remarkablesync/__version__.py` and select
-`patch`, `minor` or `major`. Both modes run lint and tests, push the version
-commit and annotated tag atomically, and build from that tag. A draft still
-consumes the version. A later stable release needs a new version and tag.
+`patch`, `minor` or `major`. The workflow opens a `release/<version>` pull request
+(`prerelease/<version>` for a ZIP prerelease) that changes only
+`remarkablesync/__version__.py`. Approve workflows if prompted, check that the
+version is right and merge it. CI skips the tests for an exact version bump.
+
+Merging starts [Publish Release](https://github.com/JeffSteinbok/reMarkableSync/actions/workflows/publish-release.yml).
+It verifies that the commit is the merge of that release PR, preflights the
+signing credentials, tags the merged commit and builds from that tag. A draft
+still consumes the version. A later stable release needs a new version and tag.
 
 ### Stable release (default)
 
 - [ ] Leave `zip_prerelease` unchecked and confirm that the
       [Windows](WINDOWS_SIGNING.md) and [Apple](MACOS_SIGNING.md)
       signing credentials are available.
-- [ ] Run the workflow. Verify the draft contains the signed Windows installer,
+- [ ] Run the workflow and merge the PR. Verify the draft contains the signed Windows installer,
       signed and notarized macOS DMG, both portable ZIPs and four matching
       SHA-256 sidecars before publishing.
 - [ ] [Verify both Windows signatures](WINDOWS_SIGNING.md#release-gates)
@@ -31,7 +37,7 @@ consumes the version. A later stable release needs a new version and tag.
 ### GitHub-only ZIP prerelease
 
 - [ ] For v4.0.0 from v3.1.2, choose `version_bump=major` and explicitly enable
-      `zip_prerelease=true`. Run only when authorized to push the version and tag.
+      `zip_prerelease=true`. Run only when authorized to merge the version bump and create its tag.
 - [ ] Confirm both portable ZIP smoke tests passed. The installer and both
       platforms' signing jobs must be skipped. The Windows ZIP is unsigned.
       The macOS ZIP has no Developer ID signature or notarization. Gatekeeper may block launch.
