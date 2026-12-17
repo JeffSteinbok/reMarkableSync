@@ -11,7 +11,7 @@ MACOS_ZIP_ACTION = "./.github/actions/build-macos-zip"
 ARCHIVE = "reMarkableSync-macOS.zip"
 
 
-@pytest.mark.parametrize("workflow", ["build-executables.yml", "release.yml"])
+@pytest.mark.parametrize("workflow", ["build-executables.yml", "publish-release.yml"])
 def test_macos_upload_uses_shared_packaging_action(workflow):
     config = yaml.safe_load((GITHUB / "workflows" / workflow).read_text(encoding="utf-8"))
     steps = config["jobs"]["build-macos"]["steps"]
