@@ -17,7 +17,7 @@ def workflow(name):
     return yaml.safe_load((WORKFLOWS / name).read_text(encoding="utf-8"))
 
 
-RELEASE = workflow("release.yml")
+RELEASE = workflow("publish-release.yml")
 JOBS = RELEASE["jobs"]
 BUILD = JOBS["build-prerelease-zips"]
 DRAFT = JOBS["create-zip-prerelease"]
@@ -26,36 +26,35 @@ ARCHIVES = ["reMarkableSync-Windows.zip", "reMarkableSync-macOS.zip"]
 
 def test_only_explicit_zip_dispatch_can_skip_signing():
     # PyYAML parses the unquoted YAML key "on" as True.
-    mode = RELEASE[True]["workflow_dispatch"]["inputs"]["zip_prerelease"]
+    mode = workflow("release.yml")[True]["workflow_dispatch"]["inputs"]["zip_prerelease"]
     assert mode["type"] == "boolean" and mode["default"] is False
+    stable = "needs.tag-release.outputs.kind == 'release'"
     for job in ("check-macos-credentials", "build-macos"):
         assert JOBS[job]["environment"] == "macos-release"
-        assert "!inputs.zip_prerelease" in JOBS[job]["if"]
+        assert "'release'" in JOBS[job]["if"]
         assert any("release/sign_macos.sh" in s.get("run", "") for s in JOBS[job]["steps"])
     for job in ("check-windows-credentials", "build-windows"):
         assert JOBS[job]["environment"] == "windows-release"
-        assert JOBS[job]["if"] == (
-            "github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' "
-            "&& !inputs.zip_prerelease"
-        )
+        assert "'release'" in JOBS[job]["if"]
         assert JOBS[job]["permissions"] == {"contents": "read"}
         assert JOBS[job]["steps"][0]["with"]["persist-credentials"] is False
-    assert JOBS["create-release"]["if"] == "${{ !inputs.zip_prerelease }}"
+    for job in ("build-windows", "build-macos"):
+        assert JOBS[job]["if"] == stable
+    assert JOBS["create-release"]["if"] == "${{ " + stable + " }}"
 
-    bump = JOBS["bump-version"]
-    assert bump["needs"] == ["lint", "test", "check-macos-credentials", "check-windows-credentials"]
-    assert " ".join(bump["if"].split()) == (
-        "!cancelled() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && "
-        "needs.lint.result == 'success' && needs.test.result == 'success' && "
-        "((inputs.zip_prerelease && needs.check-macos-credentials.result == 'skipped' && "
+    tag = JOBS["tag-release"]
+    assert tag["needs"] == ["classify", "check-macos-credentials", "check-windows-credentials"]
+    assert " ".join(tag["if"].split()) == (
+        "!cancelled() && needs.classify.outputs.version != '' && "
+        "((needs.classify.outputs.kind == 'prerelease' && needs.check-macos-credentials.result == 'skipped' && "
         "needs.check-windows-credentials.result == 'skipped') || "
-        "(!inputs.zip_prerelease && needs.check-macos-credentials.result == 'success' && "
+        "(needs.classify.outputs.kind == 'release' && needs.check-macos-credentials.result == 'success' && "
         "needs.check-windows-credentials.result == 'success'))"
     )
-    assert any("git push --atomic --force-with-lease" in s.get("run", "") for s in bump["steps"])
-    stable = JOBS["create-release"]
-    assert set(stable["needs"]) == {"bump-version", "build-windows", "build-macos"}
-    assert stable["steps"][-1]["with"]["prerelease"] is False
+    assert any("refs/tags/$TAG" in s.get("run", "") for s in tag["steps"])
+    stable_release = JOBS["create-release"]
+    assert set(stable_release["needs"]) == {"tag-release", "build-windows", "build-macos"}
+    assert stable_release["steps"][-1]["with"]["prerelease"] is False
 
 
 def test_only_two_profile_free_signer_invocations_receive_the_client_secret():
@@ -75,7 +74,7 @@ def test_only_two_profile_free_signer_invocations_receive_the_client_secret():
     signers = [s for s in steps if "AZURE_CLIENT_SECRET" in s.get("env", {})]
     assert [s["env"]["SIGN_TARGET"] for s in signers] == [
         r"dist\reMarkableSync\RemarkableSync.exe",
-        "RemarkableSync-Setup-${{ needs.bump-version.outputs.new_version }}.exe",
+        "RemarkableSync-Setup-${{ needs.tag-release.outputs.new_version }}.exe",
     ]
     for step in signers:
         assert step["working-directory"] == "${{ runner.temp }}"
@@ -194,7 +193,7 @@ def test_portable_jobs_require_both_tested_zips_without_signing():
         assert "environment" not in job
         assert "secrets." not in str(job)
         assert (
-            "!cancelled() && inputs.zip_prerelease && needs.bump-version.result == 'success'"
+            "!cancelled() && needs.tag-release.outputs.kind == 'prerelease' && needs.tag-release.result == 'success'"
             in job["if"]
         )
     assert "needs.build-prerelease-zips.result == 'success'" in DRAFT["if"]
@@ -204,8 +203,8 @@ def test_portable_jobs_require_both_tested_zips_without_signing():
         {"os": "macos-latest", "platform": "macOS"},
     ]
     steps = BUILD["steps"]
-    assert steps[0]["with"]["ref"] == "refs/tags/v${{ needs.bump-version.outputs.new_version }}"
-    assert steps[1]["env"]["RELEASE_COMMIT"] == "${{ needs.bump-version.outputs.release_commit }}"
+    assert steps[0]["with"]["ref"] == "refs/tags/v${{ needs.tag-release.outputs.new_version }}"
+    assert steps[1]["env"]["RELEASE_COMMIT"] == "${{ needs.tag-release.outputs.release_commit }}"
     assert 'test "$(git rev-parse HEAD)" = "$RELEASE_COMMIT"' in steps[1]["run"]
     for platform in ("Windows", "macOS"):
         action = f"./.github/actions/build-{platform.lower()}-zip"
