@@ -1,5 +1,7 @@
 name: Create Release
 
+# Opens a release/<version> pull request that only bumps the version. Merging it
+# starts Publish Release, which tags that commit and builds the release.
 on:
   workflow_dispatch:
     inputs:
@@ -13,522 +15,53 @@ on:
           - major
         default: 'patch'
       zip_prerelease:
-        description: 'GitHub-only ZIP prerelease (no installers, no Apple signing or notarization)'
+        description: 'GitHub-only ZIP prerelease (no installers, no signing or notarization)'
         type: boolean
         default: false
 
+permissions:
+  contents: write
+  pull-requests: write
+
 jobs:
-  # Run linting before creating release
-  lint:
-    uses: ./.github/workflows/common-lint.yml
-
-  test:
-    needs: lint
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
-        python-version: ['3.11', '3.12', '3.13']
-    uses: ./.github/workflows/common-test.yml
-    with:
-      python-version: ${{ matrix.python-version }}
-      os: ${{ matrix.os }}
-
-  check-macos-credentials:
-    needs: lint
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && !inputs.zip_prerelease
+  prepare:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    environment: macos-release
-    permissions:
-      contents: read
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
         with:
           ref: ${{ github.sha }}
-          persist-credentials: false
-
-      - name: Require macOS release credentials
-        env:
-          MACOS_CERTIFICATE_P12_BASE64: ${{ secrets.MACOS_CERTIFICATE_P12_BASE64 }}
-          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
-          MACOS_NOTARY_KEY_P8_BASE64: ${{ secrets.MACOS_NOTARY_KEY_P8_BASE64 }}
-          MACOS_NOTARY_KEY_ID: ${{ secrets.MACOS_NOTARY_KEY_ID }}
-          MACOS_NOTARY_ISSUER_ID: ${{ secrets.MACOS_NOTARY_ISSUER_ID }}
-        run: release/sign_macos.sh --check-credentials
-
-  bump-version:
-    runs-on: ubuntu-latest
-    needs: [lint, test, check-macos-credentials]
-    # Only ZIP prereleases may proceed with the protected preflight skipped.
-    if: >-
-      !cancelled() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
-      needs.lint.result == 'success' && needs.test.result == 'success' &&
-      ((inputs.zip_prerelease && needs.check-macos-credentials.result == 'skipped') ||
-       (!inputs.zip_prerelease && needs.check-macos-credentials.result == 'success'))
-    outputs:
-      new_version: ${{ steps.calc_version.outputs.new_version }}
-      release_commit: ${{ steps.push_release.outputs.release_commit }}
-    permissions:
-      contents: write
-
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v7
-        with:
-          ref: ${{ github.sha }}
-          fetch-depth: 0
-          token: ${{ secrets.VERSION_BUMP }}
 
       - name: Set up Python
         uses: actions/setup-python@v7
         with:
           python-version: '3.11'
 
-      - name: Get current version
-        id: get_version
+      - name: Bump the version
+        env:
+          BUMP: ${{ inputs.version_bump }}
+          PRERELEASE: ${{ inputs.zip_prerelease }}
         run: |
-          CURRENT_VERSION=$(grep -oP '__version__\s*=\s*"\K[0-9]+\.[0-9]+\.[0-9]+' remarkablesync/__version__.py)
-          echo "current_version=$CURRENT_VERSION" >> "$GITHUB_OUTPUT"
-          echo "Current version: $CURRENT_VERSION"
+          version=$(python3 .github/scripts/release_version.py bump "$BUMP")
+          prefix=release
+          if [[ "$PRERELEASE" == true ]]; then prefix=prerelease; fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "BRANCH=$prefix/$version" >> "$GITHUB_ENV"
 
-      - name: Calculate new version
-        id: calc_version
-        run: |
-          CURRENT="${{ steps.get_version.outputs.current_version }}"
-          IFS='.' read -r major minor patch <<< "$CURRENT"
-
-          case "${{ github.event.inputs.version_bump }}" in
-            major)
-              major=$((major + 1))
-              minor=0
-              patch=0
-              ;;
-            minor)
-              minor=$((minor + 1))
-              patch=0
-              ;;
-            patch)
-              patch=$((patch + 1))
-              ;;
-          esac
-
-          NEW_VERSION="${major}.${minor}.${patch}"
-          echo "new_version=$NEW_VERSION" >> "$GITHUB_OUTPUT"
-          echo "New version: $NEW_VERSION"
-
-      - name: Update version in remarkablesync/__version__.py
-        run: |
-          sed -i 's/__version__\s*=\s*"[0-9]\+\.[0-9]\+\.[0-9]\+"/__version__ = "${{ steps.calc_version.outputs.new_version }}"/' remarkablesync/__version__.py
-          echo "Updated remarkablesync/__version__.py with version ${{ steps.calc_version.outputs.new_version }}"
-
-      - name: Configure Git
+      - name: Open the release pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PRERELEASE: ${{ inputs.zip_prerelease }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-
-      - name: Commit version bump and push release tag
-        id: push_release
-        run: |
-          tag="v${{ steps.calc_version.outputs.new_version }}"
-          branch=refs/heads/main
-          tag_ref="refs/tags/$tag"
-          fail_release() {
-            echo "::error::Cannot publish $tag to $branch. $1"
-            exit 1
-          }
-
-          if [[ "$GITHUB_REF" != "$branch" ]]; then
-            fail_release "Dispatch Create Release from main (received $GITHUB_REF)."
-          fi
-
-          tested_commit=$(git rev-parse HEAD)
           git add remarkablesync/__version__.py
-          git commit -m "Bump version to ${{ steps.calc_version.outputs.new_version }}"
-          git tag -a "$tag" -m "Release $tag"
-          echo "release_commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-          # Require main to still be the tested commit, including during the retry.
-          push_release() {
-            git push --atomic --force-with-lease="$branch:$tested_commit" origin "HEAD:$branch" "$tag_ref"
-          }
-          if push_release; then
-            exit 0
-          fi
-
-          git fetch --no-tags origin "$branch" || fail_release "Could not fetch the remote branch."
-          remote_branch=$(git rev-parse FETCH_HEAD)
-          remote_tag=$(git ls-remote --refs origin "$tag_ref") || fail_release "Could not inspect the remote tag."
-          if [[ -n "$remote_tag" ]]; then
-            git fetch --no-tags origin "$tag_ref" || fail_release "Could not fetch the remote tag."
-            if [[ "$remote_branch" == "$(git rev-parse HEAD)" && "$(git rev-parse FETCH_HEAD)" == "$(git rev-parse "$tag_ref")" ]]; then
-              exit 0
-            fi
-            fail_release "The remote tag already exists and the branch and tag do not match this release."
-          fi
-          if [[ "$remote_branch" != "$tested_commit" ]]; then
-            fail_release "The remote branch moved after the tested commit. Dispatch a new release from current main."
-          fi
-
-          sleep 5
-          push_release || fail_release "The atomic push failed again after one retry."
-
-  # Build executables after version bump
-  build-windows:
-    needs: bump-version
-    if: ${{ !inputs.zip_prerelease }}
-    runs-on: windows-latest
-    permissions:
-      contents: read
-    steps:
-      - &checkout-release
-        name: Checkout release tag
-        uses: actions/checkout@v7
-        with:
-          ref: refs/tags/v${{ needs.bump-version.outputs.new_version }}
-          persist-credentials: false
-
-      - &verify-release
-        name: Verify tagged commit
-        shell: bash
-        env:
-          RELEASE_COMMIT: ${{ needs.bump-version.outputs.release_commit }}
-        run: test "$(git rev-parse HEAD)" = "$RELEASE_COMMIT"
-
-      - &setup-python
-        name: Set up Python
-        uses: actions/setup-python@v7
-        with:
-          python-version: '3.11'
-
-      - name: Install dependencies
-        run: |
-          python -m pip install -c requirements-constraints.txt --upgrade pip
-          pip install -c requirements-constraints.txt pkgconf
-          pip install -c requirements-constraints.txt --build-constraint requirements-constraints.txt -r requirements.txt pyinstaller
-
-      - name: Build and verify Windows ZIP
-        uses: ./.github/actions/build-windows-zip
-
-      - name: Install Inno Setup
-        run: choco install innosetup --no-progress -y
-
-      - name: Build unsigned Windows installer
-        run: |
-          iscc /DAppVersion=${{ needs.bump-version.outputs.new_version }} /DIsDev=0 release\windows-installer\setup.iss
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python release/windows-installer/normalize_product_version.py RemarkableSync-Setup-${{ needs.bump-version.outputs.new_version }}.exe ${{ needs.bump-version.outputs.new_version }}
-
-      - name: Download previous stable Windows installer when available
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RELEASE_VERSION: ${{ needs.bump-version.outputs.new_version }}
-        run: |
-          $tags = gh release list --repo $env:GITHUB_REPOSITORY --exclude-drafts --exclude-pre-releases --json tagName | ConvertFrom-Json
-          if ($LASTEXITCODE -ne 0) { throw 'Could not list published releases' }
-          $previous = $tags.tagName | Where-Object {
-            $_ -match '^v[0-9]+\.[0-9]+\.[0-9]+$' -and
-              [version]$_.Substring(1) -lt [version]$env:RELEASE_VERSION
-          } | Sort-Object { [version]$_.Substring(1) } -Descending | Select-Object -First 1
-          if ($previous) {
-            $name = "RemarkableSync-Setup-$($previous.Substring(1)).exe"
-            $assets = gh release view $previous --repo $env:GITHUB_REPOSITORY --json assets | ConvertFrom-Json
-            if ($LASTEXITCODE -ne 0) { throw "Could not inspect release $previous" }
-            if ($name -cin $assets.assets.name) {
-              gh release download $previous --repo $env:GITHUB_REPOSITORY --pattern $name --dir $env:RUNNER_TEMP
-              if ($LASTEXITCODE -ne 0) { throw "Could not download $name" }
-              "PREVIOUS_INSTALLER=$env:RUNNER_TEMP\$name" >> $env:GITHUB_ENV
-              "PREVIOUS_VERSION=$($previous.Substring(1))" >> $env:GITHUB_ENV
-            }
-          }
-
-      - name: Smoke test Windows installation, upgrade and uninstall
-        timeout-minutes: 10
-        env:
-          RELEASE_VERSION: ${{ needs.bump-version.outputs.new_version }}
-        run: ./release/windows-installer/smoke.ps1
-
-      - name: Checksum Windows release assets
-        env:
-          RELEASE_VERSION: ${{ needs.bump-version.outputs.new_version }}
-        run: |
-          foreach ($file in @("RemarkableSync-Setup-$env:RELEASE_VERSION.exe", 'reMarkableSync-Windows.zip')) {
-            $digest = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant()
-            "$digest  $file`n" | Set-Content -LiteralPath "$file.sha256" -Encoding ascii -NoNewline
-          }
-
-      - name: Upload Windows release assets
-        uses: actions/upload-artifact@v7
-        with:
-          name: windows-release-assets
-          path: |
-            RemarkableSync-Setup-${{ needs.bump-version.outputs.new_version }}.exe
-            RemarkableSync-Setup-${{ needs.bump-version.outputs.new_version }}.exe.sha256
-            reMarkableSync-Windows.zip
-            reMarkableSync-Windows.zip.sha256
-          if-no-files-found: error
-
-  build-macos:
-    needs: bump-version
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && !inputs.zip_prerelease
-    runs-on: macos-latest
-    environment: macos-release
-    permissions:
-      contents: read
-    steps:
-      - *checkout-release
-      - *verify-release
-      - *setup-python
-
-      - name: Install system dependencies
-        run: |
-          brew install cairo pkg-config
-
-      - name: Install dependencies
-        run: |
-          python -m pip install -c requirements-constraints.txt --upgrade pip
-          pip install -c requirements-constraints.txt --build-constraint requirements-constraints.txt -r requirements.txt pyinstaller
-
-      - name: Build and verify macOS ZIP
-        uses: ./.github/actions/build-macos-zip
-
-      - name: Build native macOS app
-        run: release/build_macos.sh --app-only
-
-      - name: Sign, notarize, and verify macOS disk image
-        env:
-          MACOS_CERTIFICATE_P12_BASE64: ${{ secrets.MACOS_CERTIFICATE_P12_BASE64 }}
-          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
-          MACOS_NOTARY_KEY_P8_BASE64: ${{ secrets.MACOS_NOTARY_KEY_P8_BASE64 }}
-          MACOS_NOTARY_KEY_ID: ${{ secrets.MACOS_NOTARY_KEY_ID }}
-          MACOS_NOTARY_ISSUER_ID: ${{ secrets.MACOS_NOTARY_ISSUER_ID }}
-        run: release/sign_macos.sh
-
-      - name: Smoke test the final macOS disk image
-        env:
-          REMARKABLESYNC_SMOKE_GUI: '1'
-          RELEASE_VERSION: ${{ needs.bump-version.outputs.new_version }}
-        run: release/build_macos.sh --smoke-only
-
-      - name: Checksum macOS release assets
-        run: |
-          mv dist/reMarkableSync-macOS.dmg .
-          for file in reMarkableSync-macOS.dmg reMarkableSync-macOS.zip; do
-            shasum -a 256 "$file" > "$file.sha256"
-          done
-
-      - name: Upload macOS release assets
-        uses: actions/upload-artifact@v7
-        with:
-          name: macos-release-assets
-          path: |
-            reMarkableSync-macOS.dmg
-            reMarkableSync-macOS.dmg.sha256
-            reMarkableSync-macOS.zip
-            reMarkableSync-macOS.zip.sha256
-          if-no-files-found: error
-
-  create-release:
-    needs: [bump-version, build-windows, build-macos]
-    if: ${{ !inputs.zip_prerelease }}
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-
-    steps:
-      - name: Download Windows release assets
-        uses: actions/download-artifact@v8
-        with:
-          name: windows-release-assets
-
-      - name: Download macOS release assets
-        uses: actions/download-artifact@v8
-        with:
-          name: macos-release-assets
-
-      - name: Verify release assets
-        env:
-          RELEASE_VERSION: ${{ needs.bump-version.outputs.new_version }}
-        run: |
-          for file in "RemarkableSync-Setup-$RELEASE_VERSION.exe" reMarkableSync-{Windows.zip,macOS.zip,macOS.dmg}; do
-            expected="$(sha256sum "$file")"
-            actual="$(cat "$file.sha256")"
-            if [[ "$actual" != "$expected" ]]; then
-              echo "::error::SHA-256 verification failed for $file"
-              exit 1
-            fi
-          done
-
-      - name: Create GitHub Release
-        uses: softprops/action-gh-release@v3
-        with:
-          tag_name: v${{ needs.bump-version.outputs.new_version }}
-          name: Release v${{ needs.bump-version.outputs.new_version }}
-          body: |
-            ## Release v${{ needs.bump-version.outputs.new_version }}
-
-            ### Installation
-
-            #### Windows (Installer — recommended)
-            Download `RemarkableSync-Setup-${{ needs.bump-version.outputs.new_version }}.exe` below and run it.
-            The installer is unsigned. No Python or administrator rights are required. It installs per-user under
-            `%LocalAppData%\Programs\RemarkableSync`.
-
-            #### macOS (signed and notarized disk image)
-            Open `reMarkableSync-macOS.dmg`, drag `RemarkableSync.app` into Applications,
-            then open it from Applications. Replace the existing app when upgrading.
-
-            #### macOS (Homebrew)
-            ```bash
-            brew tap jeffsteinbok/remarkablesync
-            brew install remarkablesync
-            ```
-
-            #### pip (all platforms)
-            ```bash
-            pip install --upgrade remarkablesync
-            ```
-
-            #### Manual download (portable ZIP)
-            Download the appropriate package for your platform below:
-            - **Windows**: Extract `reMarkableSync-Windows.zip` and run `RemarkableSync.exe` from the bundled `reMarkableSync` folder.
-            - **macOS**: Extract `reMarkableSync-macOS.zip`, open Terminal in the extracted folder, and run `./reMarkableSync.sh`. Run `./reMarkableSync.sh config` for first-time setup.
-
-            Each download has a matching `.sha256` file for integrity verification.
-            The Windows portable ZIP keeps the asset name used by the existing WinGet manifests.
-
-            ### Upgrading
-
-            ```bash
-            # Homebrew
-            brew upgrade remarkablesync
-
-            # pip
-            pip install --upgrade remarkablesync
-
-            # Check for updates from the CLI
-            reMarkableSync check-update
-            ```
-
-
-          files: |
-            RemarkableSync-Setup-${{ needs.bump-version.outputs.new_version }}.exe
-            RemarkableSync-Setup-${{ needs.bump-version.outputs.new_version }}.exe.sha256
-            reMarkableSync-Windows.zip
-            reMarkableSync-Windows.zip.sha256
-            reMarkableSync-macOS.dmg
-            reMarkableSync-macOS.dmg.sha256
-            reMarkableSync-macOS.zip
-            reMarkableSync-macOS.zip.sha256
-          fail_on_unmatched_files: true
-          # Keep the release private until the complete draft is ready for publication.
-          draft: true
-          prerelease: false
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-  # Separate jobs keep the portable builds out of the signing environment.
-  build-prerelease-zips:
-    needs: bump-version
-    if: ${{ !cancelled() && inputs.zip_prerelease && needs.bump-version.result == 'success' }}
-    strategy:
-      matrix:
-        include:
-          - os: windows-latest
-            platform: Windows
-          - os: macos-latest
-            platform: macOS
-    runs-on: ${{ matrix.os }}
-    permissions:
-      contents: read
-    steps:
-      - *checkout-release
-      - *verify-release
-      - *setup-python
-
-      - name: Install macOS system dependencies
-        if: runner.os == 'macOS'
-        run: brew install cairo pkg-config
-
-      - name: Install dependencies
-        shell: bash
-        run: |
-          python -m pip install -c requirements-constraints.txt --upgrade pip
-          if [[ "$RUNNER_OS" == Windows ]]; then
-            pip install -c requirements-constraints.txt pkgconf
-          fi
-          pip install -c requirements-constraints.txt --build-constraint requirements-constraints.txt -r requirements.txt pyinstaller
-
-      - name: Build and verify Windows ZIP
-        if: runner.os == 'Windows'
-        uses: ./.github/actions/build-windows-zip
-
-      - name: Build and verify macOS ZIP
-        if: runner.os == 'macOS'
-        uses: ./.github/actions/build-macos-zip
-
-      - name: Checksum portable ZIP
-        shell: python
-        env:
-          ARCHIVE: reMarkableSync-${{ matrix.platform }}.zip
-        run: |
-          import hashlib
-          import os
-          from pathlib import Path
-
-          archive = Path(os.environ["ARCHIVE"])
-          with archive.open("rb") as source:
-              digest = hashlib.file_digest(source, "sha256").hexdigest()
-          archive.with_suffix(".zip.sha256").write_bytes(f"{digest}  {archive.name}\n".encode("ascii"))
-
-      - name: Upload portable ZIP and checksum
-        uses: actions/upload-artifact@v7
-        with:
-          name: portable-${{ matrix.platform }}
-          path: |
-            reMarkableSync-${{ matrix.platform }}.zip
-            reMarkableSync-${{ matrix.platform }}.zip.sha256
-          if-no-files-found: error
-
-  create-zip-prerelease:
-    needs: [bump-version, build-prerelease-zips]
-    if: >-
-      !cancelled() && inputs.zip_prerelease &&
-      needs.bump-version.result == 'success' && needs.build-prerelease-zips.result == 'success'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v8
-        with:
-          name: portable-Windows
-      - uses: actions/download-artifact@v8
-        with:
-          name: portable-macOS
-
-      # Create only, so a rerun cannot replace assets on a published release.
-      - name: Verify portable ZIP checksums and create GitHub prerelease draft
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: v${{ needs.bump-version.outputs.new_version }}
-          NOTES: |
-            This GitHub-only prerelease includes portable ZIPs and SHA-256 checksums only.
-            Verify your ZIP against its matching `.sha256` file before extracting it.
-
-            **macOS warning:** The portable build has no Developer ID signature and is
-            not notarized by Apple. Gatekeeper may block it from launching.
-
-            - **Windows:** Extract `reMarkableSync-Windows.zip` and run `RemarkableSync.exe` inside the bundled `reMarkableSync` folder.
-            - **macOS:** Extract `reMarkableSync-macOS.zip` and run `./reMarkableSync.sh` in Terminal from the extracted folder.
-        run: |
-          assets=()
-          for file in reMarkableSync-{Windows,macOS}.zip; do
-            if ! sha256sum "$file" | cmp - "$file.sha256"; then
-              echo "::error::SHA-256 verification failed for $file"
-              exit 1
-            fi
-            assets+=("$file" "$file.sha256")
-          done
-          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag \
-            --draft --prerelease --latest=false --title "Portable ZIP prerelease $TAG" \
-            --notes "$NOTES" "${assets[@]}"
+          git commit -m "Bump version to $VERSION"
+          test "$(python3 .github/scripts/release_version.py classify "$GITHUB_SHA" HEAD)" = "$VERSION"
+          git push origin "HEAD:refs/heads/$BRANCH"
+          kind="stable release"
+          if [[ "$PRERELEASE" == true ]]; then kind="GitHub-only ZIP prerelease"; fi
+          gh pr create --base main --head "$BRANCH" \
+            --title "Release v$VERSION" \
+            --body "Version bump for a $kind. Approve workflows if prompted and merge once checks pass. Merging tags this commit and runs Publish Release; do not add other changes."

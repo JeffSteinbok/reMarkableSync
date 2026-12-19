@@ -17,7 +17,7 @@ def workflow(name):
     return yaml.safe_load((WORKFLOWS / name).read_text(encoding="utf-8"))
 
 
-RELEASE = workflow("release.yml")
+RELEASE = workflow("publish-release.yml")
 JOBS = RELEASE["jobs"]
 BUILD = JOBS["build-prerelease-zips"]
 DRAFT = JOBS["create-zip-prerelease"]
@@ -26,27 +26,166 @@ ARCHIVES = ["reMarkableSync-Windows.zip", "reMarkableSync-macOS.zip"]
 
 def test_only_explicit_zip_dispatch_can_skip_signing():
     # PyYAML parses the unquoted YAML key "on" as True.
-    mode = RELEASE[True]["workflow_dispatch"]["inputs"]["zip_prerelease"]
+    mode = workflow("release.yml")[True]["workflow_dispatch"]["inputs"]["zip_prerelease"]
     assert mode["type"] == "boolean" and mode["default"] is False
+    stable = "needs.tag-release.outputs.kind == 'release'"
     for job in ("check-macos-credentials", "build-macos"):
         assert JOBS[job]["environment"] == "macos-release"
-        assert "!inputs.zip_prerelease" in JOBS[job]["if"]
+        assert "'release'" in JOBS[job]["if"]
         assert any("release/sign_macos.sh" in s.get("run", "") for s in JOBS[job]["steps"])
-    for job in ("build-windows", "create-release"):
-        assert JOBS[job]["if"] == "${{ !inputs.zip_prerelease }}"
+    for job in ("check-windows-credentials", "build-windows"):
+        assert JOBS[job]["environment"] == "windows-release"
+        assert "'release'" in JOBS[job]["if"]
+        assert JOBS[job]["permissions"] == {"contents": "read"}
+        assert JOBS[job]["steps"][0]["with"]["persist-credentials"] is False
+    for job in ("build-windows", "build-macos"):
+        assert JOBS[job]["if"] == stable
+    assert JOBS["create-release"]["if"] == "${{ " + stable + " }}"
 
-    bump = JOBS["bump-version"]
-    assert bump["needs"] == ["lint", "test", "check-macos-credentials"]
-    assert " ".join(bump["if"].split()) == (
-        "!cancelled() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && "
-        "needs.lint.result == 'success' && needs.test.result == 'success' && "
-        "((inputs.zip_prerelease && needs.check-macos-credentials.result == 'skipped') || "
-        "(!inputs.zip_prerelease && needs.check-macos-credentials.result == 'success'))"
+    tag = JOBS["tag-release"]
+    assert tag["needs"] == ["classify", "check-macos-credentials", "check-windows-credentials"]
+    assert " ".join(tag["if"].split()) == (
+        "!cancelled() && needs.classify.outputs.version != '' && "
+        "((needs.classify.outputs.kind == 'prerelease' && needs.check-macos-credentials.result == 'skipped' && "
+        "needs.check-windows-credentials.result == 'skipped') || "
+        "(needs.classify.outputs.kind == 'release' && needs.check-macos-credentials.result == 'success' && "
+        "needs.check-windows-credentials.result == 'success'))"
     )
-    assert any("git push --atomic --force-with-lease" in s.get("run", "") for s in bump["steps"])
-    stable = JOBS["create-release"]
-    assert set(stable["needs"]) == {"bump-version", "build-windows", "build-macos"}
-    assert stable["steps"][-1]["with"]["prerelease"] is False
+    assert any("refs/tags/$TAG" in s.get("run", "") for s in tag["steps"])
+    stable_release = JOBS["create-release"]
+    assert set(stable_release["needs"]) == {"tag-release", "build-windows", "build-macos"}
+    assert stable_release["steps"][-1]["with"]["prerelease"] is False
+
+
+def test_only_two_profile_free_signer_invocations_receive_the_client_secret():
+    preflight = JOBS["check-windows-credentials"]["steps"][-1]
+    assert preflight["run"] == "./release/sign_windows.ps1 -CheckCredentials"
+    assert (
+        preflight["env"]["HAS_WINDOWS_CLIENT_SECRET"]
+        == "${{ secrets.WINDOWS_CLIENT_SECRET != '' }}"
+    )
+    assert "AZURE_CLIENT_SECRET" not in preflight["env"]
+    # Count expanded YAML aliases too, including references in job/workflow env or action inputs.
+    assert str(RELEASE).count("secrets.WINDOWS_CLIENT_SECRET") == 3
+    steps = JOBS["build-windows"]["steps"]
+    for step in [preflight, *steps]:
+        if "secrets.WINDOWS_" in str(step) or "GH_TOKEN" in step.get("env", {}):
+            assert step["shell"] == "pwsh -NoLogo -NoProfile -NonInteractive -File {0}"
+    signers = [s for s in steps if "AZURE_CLIENT_SECRET" in s.get("env", {})]
+    assert [s["env"]["SIGN_TARGET"] for s in signers] == [
+        r"dist\reMarkableSync\RemarkableSync.exe",
+        "RemarkableSync-Setup-${{ needs.tag-release.outputs.new_version }}.exe",
+    ]
+    for step in signers:
+        assert step["working-directory"] == "${{ runner.temp }}"
+        assert step["env"]["AZURE_CLIENT_SECRET"] == "${{ secrets.WINDOWS_CLIENT_SECRET }}"
+        assert step["env"]["AZURE_TOKEN_CREDENTIALS"] == "EnvironmentCredential"
+        # Allow only the inline signer and its guards, never setup, checkout scripts or verification.
+        assert step["run"].splitlines() == [
+            "$ErrorActionPreference = 'Stop'",
+            "if ([string]::IsNullOrWhiteSpace($env:AZURE_CLIENT_SECRET)) { throw 'Missing client secret' }",
+            r'& "$env:RUNNER_TEMP\signing\AzureSignTool.exe" sign -q -kvm `',
+            '    -kvu "https://$env:WINDOWS_VAULT_NAME.vault.azure.net" -kvc $env:WINDOWS_CERTIFICATE_NAME `',
+            r'    -fd sha256 -tr http://timestamp.digicert.com -td sha256 "$env:GITHUB_WORKSPACE\$env:SIGN_TARGET"',
+            "exit $LASTEXITCODE",
+        ]
+
+
+def test_windows_signing_and_verification_precede_packaging_and_upload():
+    steps = JOBS["build-windows"]["steps"]
+    sign_exe, sign_setup = [s for s in steps if "AZURE_CLIENT_SECRET" in s.get("env", {})]
+    for step in (sign_exe, sign_setup):
+        verify = steps[steps.index(step) + 1]
+        assert verify["env"] == {"WINDOWS_SIGNER_SHA256": "${{ secrets.WINDOWS_SIGNER_SHA256 }}"}
+        assert (
+            verify["run"]
+            == "./release/sign_windows.ps1 -VerifyOnly -Path " + step["env"]["SIGN_TARGET"]
+        )
+    [setup] = [s for s in steps if "dotnet tool install" in s.get("run", "")]
+    assert setup["working-directory"] == "${{ runner.temp }}"
+    assert "AzureSignTool --version 8.0.0" in setup["run"]
+    assert steps.index(setup) < steps.index(sign_exe)
+    [build] = [s for s in steps if "pyinstaller --clean" in s.get("run", "")]
+    [installer] = [s for s in steps if "normalize_product_version.py" in s.get("run", "")]
+    [package] = [s for s in steps if s.get("uses") == "./.github/actions/build-windows-zip"]
+    assert package["with"]["prebuilt"] == "true"
+    composite = workflow("../actions/build-windows-zip/action.yml")
+    assert composite["inputs"]["prebuilt"]["default"] == "false"
+    assert composite["runs"]["steps"][0]["if"] == "inputs.prebuilt != 'true'"
+    assert steps.index(build) < steps.index(sign_exe) < steps.index(installer)
+    assert steps.index(installer) < steps.index(sign_setup) < steps.index(package)
+    verify, upload = steps[-2:]
+    assert verify["run"].count("sign_windows.ps1 -VerifyOnly") == 2
+    assert verify["run"].rindex("-VerifyOnly") < verify["run"].index("Get-FileHash")
+    assert upload["with"]["name"] == "windows-release-assets"
+    assert not any(step.get("continue-on-error") for step in steps)
+    for job in (BUILD, workflow("build-executables.yml")["jobs"]["build-windows"]):
+        assert "prebuilt" not in str(job)
+        assert "windows-release" not in str(job)
+        assert "secrets.WINDOWS_" not in str(job)
+
+
+@pytest.mark.skipif(not shutil.which("pwsh"), reason="Needs PowerShell 7")
+def test_windows_signing_guards_without_credentials_or_network():
+    # Stub the SDK and the signature result. Never invoke the signing operation.
+    checks = r"""
+    $ErrorActionPreference = 'Stop'
+    $scriptPath = './release/sign_windows.ps1'
+    function Assert-Rejected($Operation, $Expected) {
+        try { & $Operation }
+        catch {
+            if ($_.Exception.Message -notlike "*$Expected*") { throw }
+            return
+        }
+        throw "Expected rejection: $Expected"
+    }
+
+    $env:WINDOWS_SIGNER_SHA256 = 'A' * 64
+    $env:WINDOWS_VAULT_NAME = 'vault'
+    $env:WINDOWS_CERTIFICATE_NAME = 'certificate'
+    $env:AZURE_TENANT_ID = 'tenant'
+    $env:AZURE_CLIENT_ID = 'client'
+    $env:HAS_WINDOWS_CLIENT_SECRET = 'false'
+    Assert-Rejected { & $scriptPath -CheckCredentials } 'WINDOWS_CLIENT_SECRET'
+    $env:HAS_WINDOWS_CLIENT_SECRET = 'true'
+    & $scriptPath -CheckCredentials
+
+    function Get-ChildItem { @{ FullName = 'Test-SignTool' } }
+    function Test-SignTool {
+        if (($args -join ' ') -ne 'verify /pa /all /tw file.exe') { throw 'Wrong SDK options' }
+        $global:LASTEXITCODE = $toolStatus
+    }
+    function Get-AuthenticodeSignature { $signature }
+    $cert = [pscustomobject]@{}
+    $cert | Add-Member ScriptMethod GetCertHashString { 'A' * 64 }
+    $signature = [pscustomobject]@{
+        Status = 'Valid'
+        SignatureType = 'Authenticode'
+        SignerCertificate = $cert
+        TimeStamperCertificate = $true
+    }
+    $verify = { & $scriptPath -VerifyOnly -Path file.exe }
+    $toolStatus = 0
+    & $verify
+    $toolStatus = 2
+    Assert-Rejected $verify 'SignTool verification failed'
+    $toolStatus = 0
+    $signature.TimeStamperCertificate = $null
+    Assert-Rejected $verify 'timestamped Authenticode'
+    $signature.TimeStamperCertificate = $true
+    $signature.Status = 'HashMismatch'
+    Assert-Rejected $verify 'timestamped Authenticode'
+    $signature.Status = 'Valid'
+    $env:WINDOWS_SIGNER_SHA256 = 'B' * 64
+    Assert-Rejected $verify 'Unexpected Windows signing certificate'
+    """
+    result = subprocess.run(
+        ["pwsh", "-NoProfile", "-NonInteractive", "-Command", checks],
+        cwd=WORKFLOWS.parents[1],
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stderr
 
 
 def test_portable_jobs_require_both_tested_zips_without_signing():
@@ -54,7 +193,7 @@ def test_portable_jobs_require_both_tested_zips_without_signing():
         assert "environment" not in job
         assert "secrets." not in str(job)
         assert (
-            "!cancelled() && inputs.zip_prerelease && needs.bump-version.result == 'success'"
+            "!cancelled() && needs.tag-release.outputs.kind == 'prerelease' && needs.tag-release.result == 'success'"
             in job["if"]
         )
     assert "needs.build-prerelease-zips.result == 'success'" in DRAFT["if"]
@@ -64,8 +203,8 @@ def test_portable_jobs_require_both_tested_zips_without_signing():
         {"os": "macos-latest", "platform": "macOS"},
     ]
     steps = BUILD["steps"]
-    assert steps[0]["with"]["ref"] == "refs/tags/v${{ needs.bump-version.outputs.new_version }}"
-    assert steps[1]["env"]["RELEASE_COMMIT"] == "${{ needs.bump-version.outputs.release_commit }}"
+    assert steps[0]["with"]["ref"] == "refs/tags/v${{ needs.tag-release.outputs.new_version }}"
+    assert steps[1]["env"]["RELEASE_COMMIT"] == "${{ needs.tag-release.outputs.release_commit }}"
     assert 'test "$(git rev-parse HEAD)" = "$RELEASE_COMMIT"' in steps[1]["run"]
     for platform in ("Windows", "macOS"):
         action = f"./.github/actions/build-{platform.lower()}-zip"

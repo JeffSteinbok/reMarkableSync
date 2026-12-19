@@ -18,20 +18,19 @@ draft. Each file has a same-named `.sha256` sidecar.
 
 | Asset | Distribution |
 | --- | --- |
-| `RemarkableSync-Setup-X.Y.Z.exe` | Unsigned Windows per-user installer |
+| `RemarkableSync-Setup-X.Y.Z.exe` | Authenticode-signed Windows per-user installer |
 | `reMarkableSync-macOS.dmg` | Developer ID-signed and notarized macOS app |
-| `reMarkableSync-Windows.zip` | Portable Windows bundle used by the WinGet manifests |
+| `reMarkableSync-Windows.zip` | Portable bundle with signed Windows executable |
 | `reMarkableSync-macOS.zip` | Portable macOS CLI bundle |
 
 The [GitHub-only ZIP prerelease](RELEASE_CHECKLIST.md#github-only-zip-prerelease)
-includes only the two portable ZIPs and their checksums. The macOS ZIP is
-not notarized and Gatekeeper may block it from launching.
+includes only the two portable ZIPs and their checksums. Its Windows executable
+is unsigned. The macOS ZIP lacks notarization and Gatekeeper may block it.
 
 Windows CI installs the prior stable installer when available, upgrades to the
 candidate, launches its CLI and status UI, and uninstalls it. If the prior release
-has no installer, CI exercises a same-version reinstall. The unsigned Windows
-installer is for manual installation. The opt-in updater in #42 requires a
-trusted Authenticode signature and a configured signer pin.
+has no installer, CI exercises a same-version reinstall. Use manual Windows
+installation until the opt-in updater has a configured signer pin.
 
 ## Overview
 
@@ -61,22 +60,10 @@ The project includes GitHub Actions workflows that automate the entire release p
 - Installers and portable bundles are built and verified
 - A GitHub Release draft is created with binaries and SHA-256 sidecars attached
 
-### Manual Release Creation with Automated Builds
-
-If you prefer to manage versions manually:
-
-1. Update version in `remarkablesync/__version__.py`
-2. Create a new tag (e.g., `v1.0.0`)
-3. Push the tag: `git push origin v1.0.0`
-4. Create a GitHub Release with that tag
-5. The build workflow automatically triggers
-6. Download the artifacts from the release page:
-   - `RemarkableSync-Windows.zip`
-   - `RemarkableSync-macOS.zip`
-
 ### Manual Build Workflow Trigger
 
-You can also trigger just the build workflow manually:
+Manual builds produce unsigned Windows test artifacts. Use Create Release
+for signed distribution. To trigger a test build:
 1. Go to "Actions" tab in your repository
 2. Select "Build Executables" workflow
 3. Click "Run workflow"
@@ -168,15 +155,9 @@ iscc /DAppVersion=3.0.0 /DIsDev=1 release\windows-installer\setup.iss
 python release\windows-installer\normalize_product_version.py RemarkableSync-Setup-3.0.0.exe 3.0.0
 ```
 
-**Build the unsigned release installer**:
-```cmd
-iscc /DAppVersion=3.0.0 /DIsDev=0 release\windows-installer\setup.iss
-python release\windows-installer\normalize_product_version.py RemarkableSync-Setup-3.0.0.exe 3.0.0
-```
-
 The compiled installer (`RemarkableSync-Setup-<version>.exe`) is placed in
 the repository root. The normalization step removes Inno Setup's trailing
-spaces from the textual `ProductVersion` before generating checksums.
+spaces from the textual `ProductVersion` before signing and generating checksums in stable CI.
 
 **Installer features**
 - Per-user installation under `%LocalAppData%\Programs\RemarkableSync` — no
@@ -282,8 +263,7 @@ the installation smoke test.
 
 **First Run Notice for Windows Users:**
 - Windows SmartScreen may show a warning on first run
-- Click "More info" then "Run anyway" to proceed
-- This is normal for unsigned executables
+- Check the [signature and publisher](WINDOWS_SIGNING.md#release-gates) on stable builds before running them. Stop if verification fails.
 
 ## Usage for End Users
 
@@ -372,8 +352,10 @@ Release builds are signed and notarized in CI. See
 [MACOS_SIGNING.md](MACOS_SIGNING.md). Do not sign with `codesign --deep`,
 which signs nested code incorrectly for notarization.
 
-### Windows Code Signing (Optional)
-For professional distribution, consider signing the executable with a code signing certificate.
+### Windows Code Signing
+Stable CI requires timestamped Authenticode signatures on the executable and
+installer. See [WINDOWS_SIGNING.md](WINDOWS_SIGNING.md) for setup, verification,
+rotation and emergency revocation.
 
 ## Advanced Build Options
 

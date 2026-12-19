@@ -11,8 +11,41 @@ on:
   workflow_dispatch:  # Allow manual trigger
 
 jobs:
+  # Exact version-bump pull requests skip the builds; a skipped job satisfies the required check.
+  classify:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.diff.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        if: github.event_name == 'pull_request'
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Identify an exact version bump
+        id: diff
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          script=.github/scripts/release_version.py
+          if ! git cat-file -e "$BASE_SHA:$script" 2>/dev/null; then
+            exit 0
+          fi
+          git show "$BASE_SHA:$script" > "$RUNNER_TEMP/release_version.py"
+          fork=$(git merge-base "$BASE_SHA" "$HEAD_SHA")
+          proposed=$(python3 -I "$RUNNER_TEMP/release_version.py" classify "$fork" "$HEAD_SHA")
+          merged=$(python3 -I "$RUNNER_TEMP/release_version.py" classify "$BASE_SHA" "$GITHUB_SHA")
+          if [[ -n "$proposed" && "$proposed" == "$merged" ]]; then
+            echo "version=$proposed" >> "$GITHUB_OUTPUT"
+          fi
+
   build-windows:
-    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
+    needs: classify
+    if: >-
+      ${{ !cancelled() && needs.classify.outputs.version == '' &&
+      (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success') }}
     runs-on: windows-latest
     steps:
       - name: Checkout code
@@ -67,7 +100,10 @@ jobs:
           path: RemarkableSync-Setup-*.exe
 
   build-macos:
-    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
+    needs: classify
+    if: >-
+      ${{ !cancelled() && needs.classify.outputs.version == '' &&
+      (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success') }}
     runs-on: macos-latest
     steps:
       - name: Checkout code

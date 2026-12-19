@@ -1,0 +1,571 @@
+name: Publish Release
+
+# Runs when a release PR created by Release Automation is merged to main. It
+# tags that exact commit and builds, signs and drafts the release from the tag.
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - remarkablesync/__version__.py
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-release
+  cancel-in-progress: false
+
+jobs:
+  classify:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.release.outputs.version }}
+      kind: ${{ steps.release.outputs.kind }}
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Verify an exact version bump merged from a release PR
+        id: release
+        env:
+          BASE: ${{ github.event.before }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Use the previous main's classifier, so the merged change cannot vouch for itself.
+          script=.github/scripts/release_version.py
+          if ! git cat-file -e "$BASE:$script" 2>/dev/null; then
+            exit 0
+          fi
+          git show "$BASE:$script" > "$RUNNER_TEMP/release_version.py"
+          version=$(python3 -I "$RUNNER_TEMP/release_version.py" classify "$BASE" "$GITHUB_SHA")
+          if [[ -z "$version" ]]; then
+            exit 0
+          fi
+          kind=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" |
+            python3 -I "$RUNNER_TEMP/release_version.py" verify "$GITHUB_REPOSITORY" "$GITHUB_SHA" "$version")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "kind=$kind" >> "$GITHUB_OUTPUT"
+
+  check-macos-credentials:
+    needs: classify
+    if: needs.classify.outputs.kind == 'release'
+    runs-on: ubuntu-latest
+    environment: macos-release
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Require macOS release credentials
+        env:
+          MACOS_CERTIFICATE_P12_BASE64: ${{ secrets.MACOS_CERTIFICATE_P12_BASE64 }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          MACOS_NOTARY_KEY_P8_BASE64: ${{ secrets.MACOS_NOTARY_KEY_P8_BASE64 }}
+          MACOS_NOTARY_KEY_ID: ${{ secrets.MACOS_NOTARY_KEY_ID }}
+          MACOS_NOTARY_ISSUER_ID: ${{ secrets.MACOS_NOTARY_ISSUER_ID }}
+        run: release/sign_macos.sh --check-credentials
+
+  check-windows-credentials:
+    needs: classify
+    if: needs.classify.outputs.kind == 'release'
+    runs-on: windows-latest
+    environment: windows-release
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Require Windows release credentials
+        shell: &windows-shell pwsh -NoLogo -NoProfile -NonInteractive -File {0}
+        env:
+          AZURE_TENANT_ID: ${{ secrets.WINDOWS_TENANT_ID }}
+          AZURE_CLIENT_ID: ${{ secrets.WINDOWS_CLIENT_ID }}
+          HAS_WINDOWS_CLIENT_SECRET: ${{ secrets.WINDOWS_CLIENT_SECRET != '' }}
+          WINDOWS_VAULT_NAME: ${{ secrets.WINDOWS_VAULT_NAME }}
+          WINDOWS_CERTIFICATE_NAME: ${{ secrets.WINDOWS_CERTIFICATE_NAME }}
+          WINDOWS_SIGNER_SHA256: ${{ secrets.WINDOWS_SIGNER_SHA256 }}
+        run: ./release/sign_windows.ps1 -CheckCredentials
+
+  tag-release:
+    runs-on: ubuntu-latest
+    needs: [classify, check-macos-credentials, check-windows-credentials]
+    # Only ZIP prereleases may proceed with the protected preflight skipped.
+    if: >-
+      !cancelled() && needs.classify.outputs.version != '' &&
+      ((needs.classify.outputs.kind == 'prerelease' && needs.check-macos-credentials.result == 'skipped' &&
+        needs.check-windows-credentials.result == 'skipped') ||
+       (needs.classify.outputs.kind == 'release' && needs.check-macos-credentials.result == 'success' &&
+        needs.check-windows-credentials.result == 'success'))
+    outputs:
+      new_version: ${{ needs.classify.outputs.version }}
+      kind: ${{ needs.classify.outputs.kind }}
+      release_commit: ${{ github.sha }}
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+
+      - name: Tag the merged release commit
+        env:
+          TAG: v${{ needs.classify.outputs.version }}
+        run: |
+          # The merge commit already passed the pull request checks; tag it as is.
+          if remote=$(git ls-remote --exit-code --refs origin "refs/tags/$TAG"); then
+            test "${remote%%[[:space:]]*}" = "$GITHUB_SHA" || {
+              echo "::error::$TAG already exists on a different commit."
+              exit 1
+            }
+            exit 0
+          fi
+          git push origin "$GITHUB_SHA:refs/tags/$TAG"
+          remote=$(git ls-remote --exit-code --refs origin "refs/tags/$TAG")
+          test "${remote%%[[:space:]]*}" = "$GITHUB_SHA"
+
+  # Build executables from the tagged release commit
+  build-windows:
+    needs: tag-release
+    if: needs.tag-release.outputs.kind == 'release'
+    runs-on: windows-latest
+    environment: windows-release
+    permissions:
+      contents: read
+    steps:
+      - &checkout-release
+        name: Checkout release tag
+        uses: actions/checkout@v7
+        with:
+          ref: refs/tags/v${{ needs.tag-release.outputs.new_version }}
+          persist-credentials: false
+
+      - &verify-release
+        name: Verify tagged commit
+        shell: bash
+        env:
+          RELEASE_COMMIT: ${{ needs.tag-release.outputs.release_commit }}
+        run: test "$(git rev-parse HEAD)" = "$RELEASE_COMMIT"
+
+      - &setup-python
+        name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: |
+          python -m pip install -c requirements-constraints.txt --upgrade pip
+          pip install -c requirements-constraints.txt pkgconf
+          pip install -c requirements-constraints.txt --build-constraint requirements-constraints.txt -r requirements.txt pyinstaller
+
+      - name: Install Inno Setup
+        run: choco install innosetup --no-progress -y
+
+      - name: Build Windows executable
+        run: pyinstaller --clean release/reMarkableSync.spec
+
+      - name: Install AzureSignTool outside the checkout
+        shell: *windows-shell
+        working-directory: ${{ runner.temp }}
+        run: |
+          dotnet tool install --tool-path "$env:RUNNER_TEMP\signing" AzureSignTool --version 8.0.0
+          exit $LASTEXITCODE
+
+      # Keep the credential-bearing command in the workflow. Build tools
+      # have write access to scripts in the checkout.
+      - name: Sign Windows executable
+        shell: *windows-shell
+        working-directory: ${{ runner.temp }}
+        env:
+          SIGN_TARGET: dist\reMarkableSync\RemarkableSync.exe
+          AZURE_TENANT_ID: ${{ secrets.WINDOWS_TENANT_ID }}
+          AZURE_CLIENT_ID: ${{ secrets.WINDOWS_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.WINDOWS_CLIENT_SECRET }}
+          WINDOWS_VAULT_NAME: ${{ secrets.WINDOWS_VAULT_NAME }}
+          WINDOWS_CERTIFICATE_NAME: ${{ secrets.WINDOWS_CERTIFICATE_NAME }}
+          AZURE_TOKEN_CREDENTIALS: EnvironmentCredential
+        run: &sign-windows |
+          $ErrorActionPreference = 'Stop'
+          if ([string]::IsNullOrWhiteSpace($env:AZURE_CLIENT_SECRET)) { throw 'Missing client secret' }
+          & "$env:RUNNER_TEMP\signing\AzureSignTool.exe" sign -q -kvm `
+              -kvu "https://$env:WINDOWS_VAULT_NAME.vault.azure.net" -kvc $env:WINDOWS_CERTIFICATE_NAME `
+              -fd sha256 -tr http://timestamp.digicert.com -td sha256 "$env:GITHUB_WORKSPACE\$env:SIGN_TARGET"
+          exit $LASTEXITCODE
+
+      - name: Verify Windows executable
+        shell: *windows-shell
+        env: &windows-verification
+          WINDOWS_SIGNER_SHA256: ${{ secrets.WINDOWS_SIGNER_SHA256 }}
+        run: ./release/sign_windows.ps1 -VerifyOnly -Path dist\reMarkableSync\RemarkableSync.exe
+
+      - name: Build Windows installer with signed executable
+        run: |
+          iscc /DAppVersion=${{ needs.tag-release.outputs.new_version }} /DIsDev=0 release\windows-installer\setup.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python release/windows-installer/normalize_product_version.py RemarkableSync-Setup-${{ needs.tag-release.outputs.new_version }}.exe ${{ needs.tag-release.outputs.new_version }}
+
+      - name: Sign normalized Windows installer
+        shell: *windows-shell
+        working-directory: ${{ runner.temp }}
+        env:
+          SIGN_TARGET: RemarkableSync-Setup-${{ needs.tag-release.outputs.new_version }}.exe
+          AZURE_TENANT_ID: ${{ secrets.WINDOWS_TENANT_ID }}
+          AZURE_CLIENT_ID: ${{ secrets.WINDOWS_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.WINDOWS_CLIENT_SECRET }}
+          WINDOWS_VAULT_NAME: ${{ secrets.WINDOWS_VAULT_NAME }}
+          WINDOWS_CERTIFICATE_NAME: ${{ secrets.WINDOWS_CERTIFICATE_NAME }}
+          AZURE_TOKEN_CREDENTIALS: EnvironmentCredential
+        run: *sign-windows
+
+      - name: Verify normalized Windows installer
+        shell: *windows-shell
+        env: *windows-verification
+        run: ./release/sign_windows.ps1 -VerifyOnly -Path RemarkableSync-Setup-${{ needs.tag-release.outputs.new_version }}.exe
+
+      - name: Package and smoke test signed Windows executable
+        uses: ./.github/actions/build-windows-zip
+        with:
+          prebuilt: 'true'
+
+      - name: Download previous stable Windows installer when available
+        shell: *windows-shell
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_VERSION: ${{ needs.tag-release.outputs.new_version }}
+        run: |
+          $tags = gh release list --repo $env:GITHUB_REPOSITORY --exclude-drafts --exclude-pre-releases --json tagName | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0) { throw 'Could not list published releases' }
+          $previous = $tags.tagName | Where-Object {
+            $_ -match '^v[0-9]+\.[0-9]+\.[0-9]+$' -and
+              [version]$_.Substring(1) -lt [version]$env:RELEASE_VERSION
+          } | Sort-Object { [version]$_.Substring(1) } -Descending | Select-Object -First 1
+          if ($previous) {
+            $name = "RemarkableSync-Setup-$($previous.Substring(1)).exe"
+            $assets = gh release view $previous --repo $env:GITHUB_REPOSITORY --json assets | ConvertFrom-Json
+            if ($LASTEXITCODE -ne 0) { throw "Could not inspect release $previous" }
+            if ($name -cin $assets.assets.name) {
+              gh release download $previous --repo $env:GITHUB_REPOSITORY --pattern $name --dir $env:RUNNER_TEMP
+              if ($LASTEXITCODE -ne 0) { throw "Could not download $name" }
+              "PREVIOUS_INSTALLER=$env:RUNNER_TEMP\$name" >> $env:GITHUB_ENV
+              "PREVIOUS_VERSION=$($previous.Substring(1))" >> $env:GITHUB_ENV
+            }
+          }
+
+      - name: Smoke test Windows installation, upgrade and uninstall
+        timeout-minutes: 10
+        env:
+          RELEASE_VERSION: ${{ needs.tag-release.outputs.new_version }}
+        run: ./release/windows-installer/smoke.ps1
+
+      - name: Verify final Windows signatures and checksum release assets
+        shell: *windows-shell
+        env:
+          WINDOWS_SIGNER_SHA256: ${{ secrets.WINDOWS_SIGNER_SHA256 }}
+          RELEASE_VERSION: ${{ needs.tag-release.outputs.new_version }}
+        run: |
+          $installer = "RemarkableSync-Setup-$env:RELEASE_VERSION.exe"
+          $zip = 'reMarkableSync-Windows.zip'
+          $unpacked = Join-Path $env:RUNNER_TEMP 'verify-final-zip'
+          Expand-Archive -LiteralPath $zip -DestinationPath $unpacked
+          ./release/sign_windows.ps1 -VerifyOnly -Path "$unpacked\reMarkableSync-Windows\reMarkableSync\RemarkableSync.exe"
+          ./release/sign_windows.ps1 -VerifyOnly -Path $installer
+          foreach ($file in @($installer, $zip)) {
+            $digest = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$digest  $file`n" | Set-Content -LiteralPath "$file.sha256" -Encoding ascii -NoNewline
+          }
+
+      - name: Upload Windows release assets
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-release-assets
+          path: |
+            RemarkableSync-Setup-${{ needs.tag-release.outputs.new_version }}.exe
+            RemarkableSync-Setup-${{ needs.tag-release.outputs.new_version }}.exe.sha256
+            reMarkableSync-Windows.zip
+            reMarkableSync-Windows.zip.sha256
+          if-no-files-found: error
+
+  build-macos:
+    needs: tag-release
+    if: needs.tag-release.outputs.kind == 'release'
+    runs-on: macos-latest
+    environment: macos-release
+    permissions:
+      contents: read
+    steps:
+      - *checkout-release
+      - *verify-release
+      - *setup-python
+
+      - name: Install system dependencies
+        run: |
+          brew install cairo pkg-config
+
+      - name: Install dependencies
+        run: |
+          python -m pip install -c requirements-constraints.txt --upgrade pip
+          pip install -c requirements-constraints.txt --build-constraint requirements-constraints.txt -r requirements.txt pyinstaller
+
+      - name: Build and verify macOS ZIP
+        uses: ./.github/actions/build-macos-zip
+
+      - name: Build native macOS app
+        run: release/build_macos.sh --app-only
+
+      - name: Sign, notarize, and verify macOS disk image
+        env:
+          MACOS_CERTIFICATE_P12_BASE64: ${{ secrets.MACOS_CERTIFICATE_P12_BASE64 }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          MACOS_NOTARY_KEY_P8_BASE64: ${{ secrets.MACOS_NOTARY_KEY_P8_BASE64 }}
+          MACOS_NOTARY_KEY_ID: ${{ secrets.MACOS_NOTARY_KEY_ID }}
+          MACOS_NOTARY_ISSUER_ID: ${{ secrets.MACOS_NOTARY_ISSUER_ID }}
+        run: release/sign_macos.sh
+
+      - name: Smoke test the final macOS disk image
+        env:
+          REMARKABLESYNC_SMOKE_GUI: '1'
+          RELEASE_VERSION: ${{ needs.tag-release.outputs.new_version }}
+        run: release/build_macos.sh --smoke-only
+
+      - name: Checksum macOS release assets
+        run: |
+          mv dist/reMarkableSync-macOS.dmg .
+          for file in reMarkableSync-macOS.dmg reMarkableSync-macOS.zip; do
+            shasum -a 256 "$file" > "$file.sha256"
+          done
+
+      - name: Upload macOS release assets
+        uses: actions/upload-artifact@v7
+        with:
+          name: macos-release-assets
+          path: |
+            reMarkableSync-macOS.dmg
+            reMarkableSync-macOS.dmg.sha256
+            reMarkableSync-macOS.zip
+            reMarkableSync-macOS.zip.sha256
+          if-no-files-found: error
+
+  create-release:
+    needs: [tag-release, build-windows, build-macos]
+    if: ${{ needs.tag-release.outputs.kind == 'release' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download Windows release assets
+        uses: actions/download-artifact@v8
+        with:
+          name: windows-release-assets
+
+      - name: Download macOS release assets
+        uses: actions/download-artifact@v8
+        with:
+          name: macos-release-assets
+
+      - name: Verify release assets
+        env:
+          RELEASE_VERSION: ${{ needs.tag-release.outputs.new_version }}
+        run: |
+          for file in "RemarkableSync-Setup-$RELEASE_VERSION.exe" reMarkableSync-{Windows.zip,macOS.zip,macOS.dmg}; do
+            expected="$(sha256sum "$file")"
+            actual="$(cat "$file.sha256")"
+            if [[ "$actual" != "$expected" ]]; then
+              echo "::error::SHA-256 verification failed for $file"
+              exit 1
+            fi
+          done
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: v${{ needs.tag-release.outputs.new_version }}
+          name: Release v${{ needs.tag-release.outputs.new_version }}
+          body: |
+            ## Release v${{ needs.tag-release.outputs.new_version }}
+
+            ### Installation
+
+            #### Windows (Installer — recommended)
+            Download `RemarkableSync-Setup-${{ needs.tag-release.outputs.new_version }}.exe` below and run it.
+            The installer and bundled Windows executable are Authenticode signed and timestamped.
+            No Python or administrator rights are required. It installs per-user under
+            `%LocalAppData%\Programs\RemarkableSync`.
+
+            #### macOS (signed and notarized disk image)
+            Open `reMarkableSync-macOS.dmg`, drag `RemarkableSync.app` into Applications,
+            then open it from Applications. Replace the existing app when upgrading.
+
+            #### macOS (Homebrew)
+            ```bash
+            brew tap jeffsteinbok/remarkablesync
+            brew install remarkablesync
+            ```
+
+            #### pip (all platforms)
+            ```bash
+            pip install --upgrade remarkablesync
+            ```
+
+            #### Manual download (portable ZIP)
+            Download the appropriate package for your platform below:
+            - **Windows**: Extract `reMarkableSync-Windows.zip` and run `RemarkableSync.exe` from the bundled `reMarkableSync` folder.
+            - **macOS**: Extract `reMarkableSync-macOS.zip`, open Terminal in the extracted folder, and run `./reMarkableSync.sh`. Run `./reMarkableSync.sh config` for first-time setup.
+
+            Each download has a matching `.sha256` file for integrity verification.
+            The Windows portable ZIP keeps the asset name used by the existing WinGet manifests.
+
+            ### Upgrading
+
+            ```bash
+            # Homebrew
+            brew upgrade remarkablesync
+
+            # pip
+            pip install --upgrade remarkablesync
+
+            # Check for updates from the CLI
+            reMarkableSync check-update
+            ```
+
+
+          files: |
+            RemarkableSync-Setup-${{ needs.tag-release.outputs.new_version }}.exe
+            RemarkableSync-Setup-${{ needs.tag-release.outputs.new_version }}.exe.sha256
+            reMarkableSync-Windows.zip
+            reMarkableSync-Windows.zip.sha256
+            reMarkableSync-macOS.dmg
+            reMarkableSync-macOS.dmg.sha256
+            reMarkableSync-macOS.zip
+            reMarkableSync-macOS.zip.sha256
+          fail_on_unmatched_files: true
+          # Keep the release private until the complete draft is ready for publication.
+          draft: true
+          prerelease: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  # Separate jobs keep the portable builds out of the signing environment.
+  build-prerelease-zips:
+    needs: tag-release
+    if: ${{ !cancelled() && needs.tag-release.outputs.kind == 'prerelease' && needs.tag-release.result == 'success' }}
+    strategy:
+      matrix:
+        include:
+          - os: windows-latest
+            platform: Windows
+          - os: macos-latest
+            platform: macOS
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+    steps:
+      - *checkout-release
+      - *verify-release
+      - *setup-python
+
+      - name: Install macOS system dependencies
+        if: runner.os == 'macOS'
+        run: brew install cairo pkg-config
+
+      - name: Install dependencies
+        shell: bash
+        run: |
+          python -m pip install -c requirements-constraints.txt --upgrade pip
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            pip install -c requirements-constraints.txt pkgconf
+          fi
+          pip install -c requirements-constraints.txt --build-constraint requirements-constraints.txt -r requirements.txt pyinstaller
+
+      - name: Build and verify Windows ZIP
+        if: runner.os == 'Windows'
+        uses: ./.github/actions/build-windows-zip
+
+      - name: Build and verify macOS ZIP
+        if: runner.os == 'macOS'
+        uses: ./.github/actions/build-macos-zip
+
+      - name: Checksum portable ZIP
+        shell: python
+        env:
+          ARCHIVE: reMarkableSync-${{ matrix.platform }}.zip
+        run: |
+          import hashlib
+          import os
+          from pathlib import Path
+
+          archive = Path(os.environ["ARCHIVE"])
+          with archive.open("rb") as source:
+              digest = hashlib.file_digest(source, "sha256").hexdigest()
+          archive.with_suffix(".zip.sha256").write_bytes(f"{digest}  {archive.name}\n".encode("ascii"))
+
+      - name: Upload portable ZIP and checksum
+        uses: actions/upload-artifact@v7
+        with:
+          name: portable-${{ matrix.platform }}
+          path: |
+            reMarkableSync-${{ matrix.platform }}.zip
+            reMarkableSync-${{ matrix.platform }}.zip.sha256
+          if-no-files-found: error
+
+  create-zip-prerelease:
+    needs: [tag-release, build-prerelease-zips]
+    if: >-
+      !cancelled() && needs.tag-release.outputs.kind == 'prerelease' &&
+      needs.tag-release.result == 'success' && needs.build-prerelease-zips.result == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: portable-Windows
+      - uses: actions/download-artifact@v8
+        with:
+          name: portable-macOS
+
+      # Create only, so a rerun cannot replace assets on a published release.
+      - name: Verify portable ZIP checksums and create GitHub prerelease draft
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: v${{ needs.tag-release.outputs.new_version }}
+          NOTES: |
+            This GitHub-only prerelease includes portable ZIPs and SHA-256 checksums only.
+            Verify your ZIP against its matching `.sha256` file before extracting it.
+
+            **macOS warning:** The portable build has no Developer ID signature and is
+            not notarized by Apple. Gatekeeper may block it from launching.
+
+            - **Windows:** Extract `reMarkableSync-Windows.zip` and run `RemarkableSync.exe` inside the bundled `reMarkableSync` folder.
+            - **macOS:** Extract `reMarkableSync-macOS.zip` and run `./reMarkableSync.sh` in Terminal from the extracted folder.
+        run: |
+          assets=()
+          for file in reMarkableSync-{Windows,macOS}.zip; do
+            if ! sha256sum "$file" | cmp - "$file.sha256"; then
+              echo "::error::SHA-256 verification failed for $file"
+              exit 1
+            fi
+            assets+=("$file" "$file.sha256")
+          done
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --draft --prerelease --latest=false --title "Portable ZIP prerelease $TAG" \
+            --notes "$NOTES" "${assets[@]}"

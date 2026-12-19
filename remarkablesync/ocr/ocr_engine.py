@@ -12,10 +12,13 @@ External dependencies (all optional – graceful degradation if missing):
 """
 
 import logging
+import re
 from pathlib import Path
 from typing import List, Optional
 
 from ..ai.base_provider import BaseAIProvider
+
+FIGURE_MARKER = re.compile(r"\[\[rm-figure:([^\]\r\n]*)\]\]")
 
 
 class OCREngine:
@@ -38,7 +41,9 @@ class OCREngine:
         self.use_ai = use_ai and ai_provider is not None and ai_provider.is_available()
         self.image_dpi = image_dpi
 
-    def transcribe_pdf(self, pdf_path: Path, image_dir: Path, *, context: str) -> Optional[str]:
+    def transcribe_pdf(
+        self, pdf_path: Path, image_dir: Path, *, context: str, inline_images: bool = False
+    ) -> Optional[str]:
         """Rasterise and transcribe a PDF, returning None if rasterisation fails."""
         images = self.pdf_to_images(pdf_path, image_dir)
         if not images:
@@ -46,8 +51,21 @@ class OCREngine:
         if not self.use_ai or self.ai_provider is None:
             return ""
 
-        raw = self.ai_provider.transcribe_handwriting(images, context=context)
-        return self.ai_provider.cleanup_text(raw, context=context) if raw else ""
+        # A box describes one rendered page. A merged PDF has no unambiguous page mapping.
+        if inline_images and len(images) == 1:
+            raw = self.ai_provider.transcribe_handwriting(
+                images, context=context, inline_images=True
+            )
+            context += "\nKeep each [[rm-figure:...]] marker unchanged on its own line in place."
+        else:
+            raw = self.ai_provider.transcribe_handwriting(images, context=context)
+        if not raw:
+            return ""
+        cleaned = self.ai_provider.cleanup_text(raw, context=context)
+        if inline_images and FIGURE_MARKER.findall(cleaned) != FIGURE_MARKER.findall(raw):
+            # Prefer the original transcription if cleanup dropped or altered coordinates.
+            return raw
+        return cleaned
 
     # ------------------------------------------------------------------
     # PDF → images
