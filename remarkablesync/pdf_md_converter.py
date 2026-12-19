@@ -4,15 +4,8 @@ Converts backed-up ReMarkable notebooks into Markdown files, optionally
 enriched with AI-transcribed handwriting text and embedded page-image
 attachments.
 
-Output structure (inside the output directory)::
-
-    <output_dir>/
-        <folder_path>/
-            <notebook_name>.md          ← Markdown note
-            <notebook_name>/
-                page_<page_id>.png      ← page images (attachments)
-                page_002.png
-                ...
+Each notebook directory contains one note per page and, by default,
+an _images subdirectory with page PNGs.
 """
 
 import json
@@ -25,7 +18,8 @@ from typing import Callable, Dict, List, Optional, Tuple
 
 import yaml
 
-from .ocr.ocr_engine import OCREngine
+from .markdown_images import embed_page_images, resolve_attachment_folder
+from .ocr.ocr_engine import FIGURE_MARKER, OCREngine
 from .utils import sanitize_name
 from .utils.output_paths import NotebookOutputPaths, notebook_output_stem
 
@@ -66,15 +60,22 @@ class MarkdownExporter:
         ocr_engine: Optional[OCREngine] = None,
         tags: Optional[List[str]] = None,
         embed_images: bool = True,
+        *,
+        inline_images: bool = False,
+        attachment_folder: str = "",
     ):
         self.output_dir = output_dir
         self.backup_dir = backup_dir
         self.ocr_engine = ocr_engine
         self.tags = tags or ["remarkable"]
         self.embed_images = embed_images
+        self.inline_images = embed_images and inline_images
         self.failed_pages = 0
 
         self.output_dir.mkdir(parents=True, exist_ok=True)
+        self.attachment_folder = resolve_attachment_folder(
+            output_dir, attachment_folder, self.inline_images
+        )
 
     @staticmethod
     def _get_content_page_order(notebook: Dict) -> Optional[List[str]]:
@@ -121,7 +122,7 @@ class MarkdownExporter:
         folder_path: str,
         page_num: int,
         page_text: str,
-        page_image: Optional[Path] = None,
+        page_link: str = "",
         page_id: Optional[str] = None,
         created: Optional[date] = None,
     ) -> str:
@@ -168,9 +169,8 @@ class MarkdownExporter:
                 lines.append(body)
                 lines.append("\n\n")
 
-        if page_image and page_image.exists():
-            link = f"_images/{page_image.name}"
-            lines.append(f"![page {page_num}]({link})\n")
+        if page_link:
+            lines.append(f"{page_link}\n")
 
         return "".join(lines)
 
@@ -355,7 +355,7 @@ class MarkdownExporter:
         pdf_path: Path,
         force: bool = False,
         page_pdfs: Optional[List[Path]] = None,
-        on_page_done: Optional[callable] = None,
+        on_page_done: Optional[Callable[..., None]] = None,
         changed_page_ids: Optional[set] = None,
         page_filter: Optional[int] = None,
         on_page_exported: Optional[Callable[[str], None]] = None,
@@ -458,29 +458,6 @@ class MarkdownExporter:
                     self.failed_pages += 1
                     continue
 
-                # Rasterise page to image
-                page_image: Optional[Path] = None
-                page_images: List[Path] = []  # noqa: F841
-
-                if self.embed_images:
-                    images_dir = notebook_dir / "_images"
-                    images_dir.mkdir(parents=True, exist_ok=True)
-                    try:
-                        import fitz  # PyMuPDF
-
-                        doc = fitz.open(str(pg_pdf))
-                        for fitz_page in doc:
-                            pix = fitz_page.get_pixmap(dpi=150)
-                            image_id = page_id or f"{pg_idx:03d}"
-                            dest = images_dir / f"page_{image_id}.png"
-                            pix.save(str(dest))
-                            page_image = dest
-                        doc.close()
-                    except ImportError:
-                        pass
-                    except Exception as exc:
-                        logging.warning("Image export failed for page %d: %s", pg_idx, exc)
-
                 # OCR this page
                 page_text = ""
                 ocr_failed = ocr_state.rate_limited
@@ -493,6 +470,7 @@ class MarkdownExporter:
                             pg_pdf,
                             tmp_dir / f"ocr_page_{pg_idx:03d}",
                             context=f"{name} (page {pg_idx})",
+                            inline_images=self.inline_images,
                         )
                         if text is None:
                             logging.error("Could not rasterise '%s' page %d for OCR", name, pg_idx)
@@ -520,8 +498,31 @@ class MarkdownExporter:
                     continue
 
                 # Derive title from OCR text
-                title = self._extract_title(page_text, pg_idx)
+                title_text = FIGURE_MARKER.sub("", page_text) if self.inline_images else page_text
+                title = self._extract_title(title_text, pg_idx)
                 safe_title = sanitize_name(title)
+
+                page_link = ""
+                if self.embed_images:
+                    try:
+                        page_text, page_link = embed_page_images(
+                            pg_pdf,
+                            notebook_dir,
+                            self.attachment_folder,
+                            page_id or f"{pg_idx:03d}",
+                            pg_idx,
+                            page_text,
+                            self.inline_images,
+                        )
+                    except Exception as exc:
+                        if self.inline_images:
+                            logging.error("Image export failed for page %d: %s", pg_idx, exc)
+                            self.failed_pages += 1
+                            if on_page_done:
+                                on_page_done(pg_idx, total_pages)
+                            continue
+                        # Preserve text-only export when the optional renderer is unavailable.
+                        logging.warning("Image export failed for page %d: %s", pg_idx, exc)
 
                 # Build and write per-page Markdown
                 md_content = self._build_page_markdown(
@@ -531,7 +532,7 @@ class MarkdownExporter:
                     folder_path=folder_path,
                     page_num=pg_idx,
                     page_text=page_text,
-                    page_image=page_image,
+                    page_link=page_link,
                     page_id=page_id,
                     created=created,
                 )

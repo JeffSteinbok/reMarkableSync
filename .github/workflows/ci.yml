@@ -33,6 +33,19 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
+          # An exact version bump needs no tests. Use the base's classifier, so the
+          # PR cannot vouch for itself, and check both the PR diff and the merge result.
+          script=.github/scripts/release_version.py
+          if git cat-file -e "$BASE_SHA:$script" 2>/dev/null; then
+            git show "$BASE_SHA:$script" > "$RUNNER_TEMP/release_version.py"
+            fork=$(git merge-base "$BASE_SHA" "$HEAD_SHA")
+            proposed=$(python3 -I "$RUNNER_TEMP/release_version.py" classify "$fork" "$HEAD_SHA")
+            merged=$(python3 -I "$RUNNER_TEMP/release_version.py" classify "$BASE_SHA" "$GITHUB_SHA")
+            if [[ -n "$proposed" && "$proposed" == "$merged" ]]; then
+              echo 'full-ci=false' >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          fi
           status=0
           git diff --quiet --no-renames "$BASE_SHA...$HEAD_SHA" -- \
             ':(exclude,glob)docs/**' \

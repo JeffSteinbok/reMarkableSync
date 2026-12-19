@@ -102,7 +102,7 @@ ruff check --fix .   # auto-fix
 ## macOS Release Signing
 
 Release builds of the macOS app and DMG are signed with a Developer ID
-certificate, notarized and stapled in the Create Release workflow. See
+certificate, notarized and stapled in the Publish Release workflow. See
 [release/MACOS_SIGNING.md](release/MACOS_SIGNING.md) for the certificates,
 App Store Connect API key and `macos-release` environment secrets the
 repository owner must set up.

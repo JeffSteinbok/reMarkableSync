@@ -366,7 +366,12 @@ class TestRunPipeline:
     def test_export_called_with_notebooks(
         self, mock_exporter_cls, mock_org, mock_find, mock_config, tmp_path
     ):
-        mock_config.return_value = {"pdf_dir": str(tmp_path / "pdf"), "folders": []}
+        mock_config.return_value = {
+            "pdf_dir": str(tmp_path / "pdf"),
+            "folders": [],
+            "inline_images": True,
+            "attachment_folder": "My Art",
+        }
         (tmp_path / "pdf").mkdir()
 
         notebooks = [{"uuid": "nb-1", "name": "Note 1", "type": "DocumentType", "folder_path": ""}]
@@ -381,6 +386,8 @@ class TestRunPipeline:
         result = self._run(tmp_path, force_export=True)
         assert result == 0
         mock_exporter.export_all.assert_called_once()
+        assert mock_exporter_cls.call_args.kwargs["inline_images"] is True
+        assert mock_exporter_cls.call_args.kwargs["attachment_folder"] == "My Art"
 
     @patch("remarkablesync.config.load_config")
     @patch("remarkablesync.hybrid_converter.find_notebooks")

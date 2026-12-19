@@ -31,10 +31,8 @@ A complete build and distribution system that packages RemarkableSync as self-co
 ### For Developers/Maintainers
 
 #### Automated Release (Recommended)
-1. Create a GitHub release with a version tag (e.g., `v1.0.0`)
-2. GitHub Actions automatically builds executables for all platforms
-3. Download the artifacts from the release page
-4. Share with users
+Follow the [release checklist](RELEASE_CHECKLIST.md) to build and verify a
+signed stable draft before publication.
 
 #### Manual Build
 1. Run `./build_macos.sh` on macOS/Linux
@@ -135,29 +133,24 @@ Developer                    GitHub Actions              End User
 
 ## Security Considerations
 
-- **Code signing**: Not implemented (optional future enhancement)
+- **Stable signing**: [Windows executable and installer](WINDOWS_SIGNING.md) and [macOS app and disk image](MACOS_SIGNING.md)
 - **First-run warnings**: Users may see OS security warnings
-- **Mitigation**: Documentation includes instructions to bypass warnings
+- **Verification**: Check the publisher and signature before installation
 - **SSH passwords**: Never stored, always requested interactively
 - **No internet connection**: Works entirely over local USB connection
 
 ## Future Enhancements (Optional)
 
-1. **Code signing**:
-   - macOS: Sign with Apple Developer certificate
-   - Windows: Sign with code signing certificate
-   - Eliminates security warnings
-
-2. **Application icons**:
+1. **Application icons**:
    - Add custom `.icns` (macOS) and `.ico` (Windows) icons
    - Update spec files to include icons
 
-3. **Installer packages**:
+2. **Installer packages**:
    - macOS: Create `.dmg` installer
    - Windows: Create `.msi` installer
    - Provides more professional distribution
 
-4. **Auto-update mechanism**:
+3. **Auto-update mechanism**:
    - Check for new versions
    - Download and install updates
    - Requires additional infrastructure

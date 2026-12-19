@@ -269,13 +269,31 @@ tags:
 ![page 1](_images/page_yyyyyyyy-yyyy-yyyy-yyyy-yyyyyyyyyyyy.png)
 ```
 
-Page images are stored in a `_images/` subfolder next to the Markdown files.
+By default, each note ends with the full page image stored in a `_images/` subfolder next to the Markdown file.
 
 Notebooks whose names resolve to the same path now get separate PDF and Markdown
 outputs. Older shared PDFs and Markdown folders stay in place so you can review
 and clean them up manually.
 
 Exports from older versions are left in place. You can delete older duplicates by hand.
+
+### Inline drawings and photos in Obsidian
+
+Run `reMarkableSync md --inline-images` to re-export existing pages with figures between paragraphs. For future syncs, set `"inline_images": true` in `config.json`. Leave image embedding enabled. The `--no-images` flag disables both page and inline images.
+
+In Obsidian, open **Settings → Files and links** and choose **In subfolder under current folder** for new attachments. Inline export reads the subfolder name from the enclosing vault’s `.obsidian/app.json`. For example, with **Subfolder name** set to `Art`, the note might look like this.
+
+```markdown
+Proposed layout
+
+![figure 1](Art/figure_yyyyyyyy-yyyy-yyyy-yyyy-yyyyyyyyyyyy_001.png)
+
+Changes for next week
+```
+
+Other vault settings fall back to `_images/`. To choose a specific subfolder for either export mode, set `"attachment_folder": "My Art"` in `config.json`. Use a relative path below the note directory. Re-exporting leaves old attachments in place.
+
+The OCR provider estimates figure boundaries and reading order on each rendered notebook page. Crops are PNGs, so they can include labels or page ruling. Check the results for missed or clipped figures, especially where handwriting overlaps a drawing. Only content visible in the converted PDF can be included. Without AI OCR, with missing or invalid figure coordinates, or with only a merged multi-page PDF, inline export appends full page images instead.
 
 ## Troubleshooting
 

@@ -31,13 +31,25 @@ class AIRateLimitError(AIProviderError):
 # Shared prompt templates
 # ---------------------------------------------------------------------------
 
+_DRAWING_GUIDELINE = (
+    "- If you see diagrams or drawings, briefly describe them in [square brackets]."
+)
+_FIGURE_GUIDELINE = (
+    "- For each photo, drawing or diagram, insert a marker on its own line in reading order "
+    "between the surrounding paragraphs. Use [[rm-figure:left,top,right,bottom]] with four "
+    "integer coordinates from 0 to 1000 relative to the full page, origin at top left. "
+    "For example [[rm-figure:0,250,500,750]] covers the middle half of the left half. "
+    "Enclose the entire figure including labels, excluding surrounding text. "
+    "Ignore page templates and ruling. Do not add markers for ordinary handwriting."
+)
+
 TRANSCRIPTION_PROMPT = (
     "You are an expert at reading handwritten notes.\n"
     "Carefully transcribe ALL text from this handwritten page image.\n"
     "Guidelines:\n"
     "- Preserve the structure and layout as much as possible.\n"
     "- Use Markdown formatting (# for headings, - for bullets) where appropriate.\n"
-    "- If you see diagrams or drawings, briefly describe them in [square brackets].\n"
+    f"{_DRAWING_GUIDELINE}\n"
     "- Maintain paragraph breaks from the original.\n"
     "- Correct obvious spelling errors but preserve the writer's intent.\n"
     "- Do NOT wrap output in code fences (no ``` blocks).\n"
@@ -57,7 +69,7 @@ CLEANUP_PROMPT = (
 )
 
 
-def get_transcription_prompt() -> str:
+def get_transcription_prompt(*, inline_images: bool = False) -> str:
     """Get the full transcription prompt, including any custom instructions.
 
     Loads custom instructions from the user's config directory and appends
@@ -69,6 +81,8 @@ def get_transcription_prompt() -> str:
     from remarkablesync.config import load_custom_instructions
 
     prompt = TRANSCRIPTION_PROMPT
+    if inline_images:
+        prompt = prompt.replace(_DRAWING_GUIDELINE, _FIGURE_GUIDELINE)
     custom = load_custom_instructions()
     if custom:
         prompt += f"\n\nAdditional instructions:\n{custom}"
@@ -128,11 +142,14 @@ class BaseAIProvider(ABC):
     """Abstract base for all AI LLM / vision providers."""
 
     @abstractmethod
-    def transcribe_handwriting(self, image_paths: List[Path], context: str = "") -> str:
+    def transcribe_handwriting(
+        self, image_paths: List[Path], context: str = "", *, inline_images: bool = False
+    ) -> str:
         """Transcribe handwriting from one or more page images.
 
         Args:
             image_paths: Ordered list of page image file paths (PNG/JPEG).
+            inline_images: Request bounding boxes for figures in reading order.
             context: Optional notebook name or other contextual hint.
 
         Returns:

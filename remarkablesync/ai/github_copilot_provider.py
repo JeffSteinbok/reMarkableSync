@@ -170,7 +170,9 @@ class GitHubCopilotProvider(BaseAIProvider):
         """Check if the provider is configured and can authenticate."""
         return bool(self._github_token) and self._ensure_copilot_token()
 
-    def transcribe_handwriting(self, image_paths: List[Path], context: str = "") -> str:
+    def transcribe_handwriting(
+        self, image_paths: List[Path], context: str = "", *, inline_images: bool = False
+    ) -> str:
         """Send page images to vision model for handwriting recognition.
 
         Routes to the appropriate endpoint based on model type:
@@ -180,7 +182,7 @@ class GitHubCopilotProvider(BaseAIProvider):
         if not self._ensure_copilot_token():
             return ""
 
-        prompt = get_transcription_prompt()
+        prompt = get_transcription_prompt(inline_images=inline_images)
         if context:
             prompt += f"\n\nNotebook context: {context}"
 

@@ -49,7 +49,13 @@ def test_cli_passes_force_and_verify_to_backup(args, backup_module, monkeypatch,
 
 @pytest.mark.parametrize(
     ("args", "enabled"),
-    [([], True), (["--ai-ocr"], True), (["--use-ai-ocr"], True), (["--no-ai-ocr"], False)],
+    [
+        ([], True),
+        (["--ai-ocr"], True),
+        (["--use-ai-ocr"], True),
+        (["--no-ai-ocr"], False),
+        (["--inline-images"], True),
+    ],
 )
 def test_md_ai_ocr_cli_toggle(args, enabled, monkeypatch, tmp_path):
     import reMarkableSync as entry
@@ -69,6 +75,9 @@ def test_md_ai_ocr_cli_toggle(args, enabled, monkeypatch, tmp_path):
     assert result.exit_code == 0, result.output
     assert pipeline.call_args.kwargs["use_ai_ocr"] is enabled
     assert get_secret.called is enabled
+    assert pipeline.call_args.kwargs["inline_images"] is (
+        True if "--inline-images" in args else None
+    )
 
 
 @pytest.mark.parametrize("command", ["backup", "sync"])
