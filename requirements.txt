@@ -20,5 +20,5 @@ pystray>=0.19.5
 
 # AI providers
 anthropic>=0.30.0
-openai>=1.0.0
+openai>=3.70.0
 google-genai>=3.9.0
