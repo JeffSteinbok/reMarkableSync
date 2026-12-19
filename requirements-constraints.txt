@@ -26,7 +26,7 @@ httpcore2==2.18.0 ; sys_platform != 'emscripten'
 httpx==0.29.0
 httpx2==2.18.0
 httpx2-jsfetch==1.0 ; python_full_version >= '3.12' and sys_platform == 'emscripten'
-idna==3.21
+idna==3.22
 importlib-metadata==10.2.0 ; python_full_version < '3.12'
 inquirerpy==0.3.4
 invoke==3.0.3
