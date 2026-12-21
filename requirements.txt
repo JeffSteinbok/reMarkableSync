@@ -19,6 +19,6 @@ Pillow>=10.0.0
 pystray>=0.19.5
 
 # AI providers
-anthropic>=2.21.0
+anthropic>=2.23.0
 openai>=3.70.0
 google-genai>=3.9.0
