@@ -2,7 +2,7 @@
 #    uv pip compile --universal --python-version 3.11 --no-annotate requirements.txt requirements-build.txt -o requirements-constraints.txt
 altgraph==0.17.5
 annotated-types==0.8.0
-anthropic==2.21.0
+anthropic==2.23.0
 anyio==4.16.0
 backports-tarfile==1.2.0 ; python_full_version < '3.12'
 bcrypt==5.1.0
