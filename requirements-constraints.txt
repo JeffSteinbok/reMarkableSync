@@ -2,7 +2,7 @@
 #    uv pip compile --universal --python-version 3.11 --no-annotate requirements.txt requirements-build.txt -o requirements-constraints.txt
 altgraph==0.17.5
 annotated-types==0.8.0
-anthropic==2.21.0
+anthropic==2.23.0
 anyio==4.16.0
 backports-tarfile==1.2.0 ; python_full_version < '3.12'
 bcrypt==5.1.0
@@ -22,9 +22,9 @@ google-auth==2.63.7
 google-genai==3.9.0
 h11==0.16.0
 httpcore==1.0.9
-httpcore2==2.18.0 ; sys_platform != 'emscripten'
+httpcore2==2.18.1 ; sys_platform != 'emscripten'
 httpx==0.29.0
-httpx2==2.18.0
+httpx2==2.18.1
 httpx2-jsfetch==1.0 ; python_full_version >= '3.12' and sys_platform == 'emscripten'
 idna==3.22
 importlib-metadata==10.2.0 ; python_full_version < '3.12'
@@ -68,10 +68,10 @@ pydantic-core==2.50.5
 pydantic-settings==2.16.4
 pygments==2.21.0
 pyinstaller==6.22.3
-pyinstaller-hooks-contrib==2026.10
-pymupdf==2.2
-pymupdf-layout==2.2
-pymupdf4llm==2.2
+pyinstaller-hooks-contrib==2026.11
+pymupdf==2.3
+pymupdf-layout==2.3
+pymupdf4llm==2.3
 pynacl==1.6.2
 pyobjc-core==13.1 ; sys_platform == 'darwin'
 pyobjc-framework-cocoa==13.1 ; sys_platform == 'darwin'
