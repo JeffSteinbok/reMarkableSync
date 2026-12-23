@@ -15,7 +15,7 @@ jaraco-functools==4.6.0
 jeepney==0.9.0
 keyring==25.7.0
 lazy-importer==0.1.0
-markdown-it-py==4.3.0
+markdown-it-py==4.4.0
 mdurl==0.1.2
 more-itertools==11.2.1
 nh3==0.3.8
