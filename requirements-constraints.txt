@@ -68,7 +68,7 @@ pydantic-core==2.50.5
 pydantic-settings==2.16.4
 pygments==2.21.0
 pyinstaller==6.22.3
-pyinstaller-hooks-contrib==2026.10
+pyinstaller-hooks-contrib==2026.11
 pymupdf==2.2
 pymupdf-layout==2.2
 pymupdf4llm==2.2
