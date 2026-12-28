@@ -39,7 +39,7 @@ keyring==25.7.0
 lazy-importer==0.1.0 ; python_full_version < '3.12'
 lxml==6.2.1
 macholib==1.16.4 ; sys_platform == 'darwin'
-markdown-it-py==4.3.0
+markdown-it-py==4.4.0
 mdurl==0.1.2
 more-itertools==11.2.1
 networkx==3.6.1 ; python_full_version < '3.12'
