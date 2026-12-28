@@ -58,7 +58,7 @@ pillow==13.0.0
 pip==26.3
 pkgconf==3.0.7.post0 ; sys_platform == 'win32'
 prompt-toolkit==3.0.53
-protobuf==7.36.2
+protobuf==7.37.1
 psutil==7.2.2
 pyasn1==0.6.5
 pyasn1-modules==0.4.2
