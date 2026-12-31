@@ -49,6 +49,10 @@ jobs:
           # Check both sides of renames, including changes in the merge result.
           inputs=(
             reMarkableSync.py remarkablesync/{__init__.py,__version__.py,logo.png,_vendor}
+            # These modules take different paths inside a PyInstaller bundle.
+            remarkablesync/commands/watch_command.py
+            remarkablesync/config.py
+            remarkablesync/update_installer.py
             requirements{,-build,-constraints}.txt pyproject.toml MANIFEST.in
             'release/*.spec' 'release/build_*' 'release/sign_*' 'release/smoke_*'
             release/{reMarkableSync.sh,windows-installer}

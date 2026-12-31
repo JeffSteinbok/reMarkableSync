@@ -63,8 +63,7 @@ def run_step(job, cwd, **env):
     )
 
 
-def commit(repo):
-    subprocess.run(["git", "add", "-A"], cwd=repo, check=True)
+def git(repo, *args):
     subprocess.run(
         [
             "git",
@@ -72,14 +71,16 @@ def commit(repo):
             "user.name=Test",
             "-c",
             "user.email=test@example.org",
-            "commit",
-            "--no-gpg-sign",
-            "-qm",
-            "test",
+            *args,
         ],
         cwd=repo,
         check=True,
     )
+
+
+def commit(repo):
+    git(repo, "add", "-A")
+    git(repo, "commit", "--no-gpg-sign", "-qm", "test")
     return subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repo, text=True).strip()
 
 
@@ -89,6 +90,10 @@ def commit(repo):
     [
         ("docs/guide.md", "false", "false"),
         ("remarkablesync/commands/sync_command.py", "true", "false"),
+        ("remarkablesync/commands/watch_command.py", "true", "true"),
+        ("remarkablesync/config.py", "true", "true"),
+        ("remarkablesync/update_installer.py", "true", "true"),
+        pytest.param("remarkablesync/old_config.py", "true", "true", id="advanced-base"),
         ("tests/test_app.py", "true", "false"),
         ("requirements-dev.txt", "true", "false"),
         ("release/pypi/requirements.txt", "true", "false"),
@@ -116,6 +121,9 @@ def test_classify_pr(tmp_path, path, tests, build):
     spec = repo / "release/test.spec"
     spec.parent.mkdir()
     spec.write_text("old")
+    advanced_base = path == "remarkablesync/old_config.py"
+    if advanced_base:
+        (repo / path).write_text("old config")
     base = commit(repo)
     changed = repo / path
     changed.parent.mkdir(parents=True, exist_ok=True)
@@ -128,6 +136,15 @@ def test_classify_pr(tmp_path, path, tests, build):
     else:
         changed.write_text("new")
     head = commit(repo)
+    merged = head
+    if advanced_base:
+        # Main renamed the file while the PR edited it. Only the merge diff
+        # touches the packaging input, so the PR diff alone would skip builds.
+        git(repo, "checkout", "--detach", base)
+        changed.rename(repo / "remarkablesync/config.py")
+        base = commit(repo)
+        git(repo, "merge", "--no-commit", "--no-ff", head)
+        merged = commit(repo)
     output = tmp_path / "output"
     for job, expected in (
         (CI["jobs"]["changes"], f"full-ci={tests}"),
@@ -139,7 +156,7 @@ def test_classify_pr(tmp_path, path, tests, build):
             repo,
             BASE_SHA=base,
             HEAD_SHA=head,
-            GITHUB_SHA=head,
+            GITHUB_SHA=merged,
             GITHUB_EVENT_NAME="pull_request",
             GITHUB_ACTOR="dependabot[bot]" if "requirements" in path else "contributor",
             GITHUB_OUTPUT=str(output),

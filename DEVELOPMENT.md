@@ -95,8 +95,11 @@ nine combinations. A new PR revision supersedes earlier runs for that PR.
 **Build Executables** runs both desktop builds for changes to the CLI entry
 point, package metadata, bundled resources, vendored code, runtime or build
 dependencies (including shared constraints), installer scripts or build automation.
-The same path rules apply to Dependabot. Changes confined to application logic,
-tests, dev requirements or PyPI publishing tools skip executable builds.
+Changes to `remarkablesync/commands/watch_command.py`, `remarkablesync/config.py`
+or `remarkablesync/update_installer.py` also trigger both builds because these
+modules behave differently inside a PyInstaller bundle. The same path rules
+apply to Dependabot. Changes confined to other application logic, tests,
+dev requirements or PyPI publishing tools skip executable builds.
 Use the [manual build](release/BUILD_EXECUTABLES.md#manual-build-workflow-trigger)
 to check changes such as new dynamic imports that may affect PyInstaller.
 
