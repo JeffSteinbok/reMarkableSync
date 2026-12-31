@@ -12,7 +12,7 @@ workflow replaces before updating the tap. The WinGet manifests in
 
 ## Official release downloads
 
-By default, **Create Release** builds from the version tag, verifies the
+By default, **Publish Release** builds from the version tag, verifies the
 installers and portable bundles, and attaches these files to the GitHub Release
 draft. Each file has a same-named `.sha256` sidecar.
 
@@ -53,17 +53,20 @@ The project includes GitHub Actions workflows that automate the entire release p
    - `minor` (1.0.0 → 1.1.0) for new features
    - `major` (1.0.0 → 2.0.0) for breaking changes
 5. Click "Run workflow"
+6. Review and merge the version-only PR after its required checks pass.
 
-**What happens automatically:**
-- Version in `remarkablesync/__version__.py` is updated and committed
-- Git tag is created
-- Installers and portable bundles are built and verified
-- A GitHub Release draft is created with binaries and SHA-256 sidecars attached
+**Publish Release** tests the verified merge on all supported platforms and
+Python versions before tagging. Both desktop builds must pass before it creates
+the draft with binaries and SHA-256 sidecars. Follow the
+[release checklist](RELEASE_CHECKLIST.md) before publishing.
 
 ### Manual Build Workflow Trigger
 
-Manual builds produce unsigned Windows test artifacts. Use Create Release
-for signed distribution. To trigger a test build:
+**Build Executables** runs automatically on
+[packaging-related PRs](../DEVELOPMENT.md#pull-request-checks). Manual runs
+always build both platforms and produce unsigned Windows test artifacts.
+Use **Create Release** for signed distribution.
+
 1. Go to "Actions" tab in your repository
 2. Select "Build Executables" workflow
 3. Click "Run workflow"
@@ -106,7 +109,7 @@ The script builds `dist/RemarkableSync.app` and
 the image and tests the executable from a copy of the app in a path with
 spaces. The Build Executables workflow uploads the disk image as
 `reMarkableSync-macOS-DMG`. Local and pull request builds use PyInstaller's
-ad-hoc signing and need no certificates. The Create Release workflow signs,
+ad-hoc signing and need no certificates. The Publish Release workflow signs,
 notarizes and staples the app and DMG with `release/sign_macos.sh`; see
 [MACOS_SIGNING.md](MACOS_SIGNING.md) for the certificates and secrets it
 needs. Publishing the DMG in GitHub Releases is tracked in #43.

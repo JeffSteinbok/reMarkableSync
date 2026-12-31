@@ -85,6 +85,26 @@ RemarkableSync/
             └── page_003.png
 ```
 
+## Pull request checks
+
+For code changes, CI runs lint and tests Python 3.11, 3.12 and 3.13 on Linux.
+macOS and Windows each test 3.11, the interpreter used for executable builds
+and Windows coverage reporting. Normal code pushes to `main` still test all
+nine combinations. A new PR revision supersedes earlier runs for that PR.
+
+**Build Executables** runs both desktop builds for changes to the CLI entry
+point, package metadata, bundled resources, vendored code, runtime or build
+dependencies (including shared constraints), installer scripts or build automation.
+The same path rules apply to Dependabot. Changes confined to application logic,
+tests, dev requirements or PyPI publishing tools skip executable builds.
+Use the [manual build](release/BUILD_EXECUTABLES.md#manual-build-workflow-trigger)
+to check changes such as new dynamic imports that may affect PyInstaller.
+
+Documentation-only changes and exact version bumps skip lint and tests on the
+PR. The required `ci-gate`, `build-windows` and `build-macos` checks still report
+on every PR. [Publish Release](release/RELEASE_CHECKLIST.md#creating-the-release)
+tests the verified merge and builds both platforms before creating a draft.
+
 ## Running Tests
 
 ```bash

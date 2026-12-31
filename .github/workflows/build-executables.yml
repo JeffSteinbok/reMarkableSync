@@ -1,55 +1,81 @@
 name: Build Executables
 
 on:
-  workflow_run:
-    workflows: ["CI"]
-    types: [completed]
-    branches: [main]
   pull_request:
     branches:
       - main
-  workflow_dispatch:  # Allow manual trigger
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: executables-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # Exact version-bump pull requests skip the builds; a skipped job satisfies the required check.
   classify:
     runs-on: ubuntu-latest
     outputs:
-      version: ${{ steps.diff.outputs.version }}
+      build: ${{ steps.diff.outputs.build }}
     steps:
       - uses: actions/checkout@v7
         if: github.event_name == 'pull_request'
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Identify an exact version bump
+      - name: Check executable packaging inputs
         id: diff
-        if: github.event_name == 'pull_request'
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          script=.github/scripts/release_version.py
-          if ! git cat-file -e "$BASE_SHA:$script" 2>/dev/null; then
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            echo 'build=true' >> "$GITHUB_OUTPUT"
             exit 0
           fi
+
+          # Publish Release builds exact bumps from the verified, tested tag.
+          script=.github/scripts/release_version.py
           git show "$BASE_SHA:$script" > "$RUNNER_TEMP/release_version.py"
           fork=$(git merge-base "$BASE_SHA" "$HEAD_SHA")
           proposed=$(python3 -I "$RUNNER_TEMP/release_version.py" classify "$fork" "$HEAD_SHA")
           merged=$(python3 -I "$RUNNER_TEMP/release_version.py" classify "$BASE_SHA" "$GITHUB_SHA")
           if [[ -n "$proposed" && "$proposed" == "$merged" ]]; then
-            echo "version=$proposed" >> "$GITHUB_OUTPUT"
+            echo 'build=false' >> "$GITHUB_OUTPUT"
+            exit 0
           fi
 
+          # Check both sides of renames, including changes in the merge result.
+          inputs=(
+            reMarkableSync.py remarkablesync/{__init__.py,__version__.py,logo.png,_vendor}
+            requirements{,-build,-constraints}.txt pyproject.toml MANIFEST.in
+            'release/*.spec' 'release/build_*' 'release/sign_*' 'release/smoke_*'
+            release/{reMarkableSync.sh,windows-installer}
+            .github/{actions,scripts} .github/workflows/{build-executables,publish-release,release}.yml
+          )
+          needs_build=false
+          for range in "$fork..$HEAD_SHA" "$BASE_SHA..$GITHUB_SHA"; do
+            status=0
+            git diff --quiet --no-renames "$range" -- "${inputs[@]}" || status=$?
+            case "$status" in
+              0) ;;
+              1) needs_build=true ;;
+              *) exit "$status" ;;
+            esac
+          done
+          echo "build=$needs_build" >> "$GITHUB_OUTPUT"
+
   build-windows:
+    name: Package Windows
     needs: classify
-    if: >-
-      ${{ !cancelled() && needs.classify.outputs.version == '' &&
-      (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success') }}
+    if: needs.classify.outputs.build == 'true'
     runs-on: windows-latest
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Set up Python
         uses: actions/setup-python@v7
@@ -92,22 +118,25 @@ jobs:
         with:
           name: reMarkableSync-Windows
           path: reMarkableSync-Windows.zip
+          if-no-files-found: error
 
       - name: Upload Windows installer artifact
         uses: actions/upload-artifact@v7
         with:
           name: reMarkableSync-Windows-Installer
           path: RemarkableSync-Setup-*.exe
+          if-no-files-found: error
 
   build-macos:
+    name: Package macOS
     needs: classify
-    if: >-
-      ${{ !cancelled() && needs.classify.outputs.version == '' &&
-      (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success') }}
+    if: needs.classify.outputs.build == 'true'
     runs-on: macos-latest
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Set up Python
         uses: actions/setup-python@v7
@@ -131,6 +160,7 @@ jobs:
         with:
           name: reMarkableSync-macOS
           path: reMarkableSync-macOS.zip
+          if-no-files-found: error
 
       - name: Build and verify macOS disk image
         run: release/build_macos.sh
@@ -147,3 +177,27 @@ jobs:
           name: reMarkableSync-macOS-DMG
           path: dist/reMarkableSync-macOS.dmg
           if-no-files-found: error
+
+  # Keep the ruleset's check names even when the expensive jobs are skipped.
+  required:
+    name: ${{ matrix.job }}
+    if: always() && github.event_name == 'pull_request'
+    needs: [classify, build-windows, build-macos]
+    strategy:
+      fail-fast: false
+      matrix:
+        job: [build-windows, build-macos]
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Require successful packaging or an intentional skip
+        env:
+          CLASSIFY: ${{ needs.classify.result }}
+          BUILD: ${{ needs.classify.outputs.build }}
+          RESULT: ${{ needs[matrix.job].result }}
+        run: |
+          case "$CLASSIFY/$BUILD/$RESULT" in
+            success/false/skipped|success/true/success) exit 0 ;;
+          esac
+          echo "::error::Unexpected build result (classifier: $CLASSIFY, build: $BUILD, result: $RESULT)"
+          exit 1

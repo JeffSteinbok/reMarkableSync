@@ -1,7 +1,7 @@
 name: Publish Release
 
 # Runs when a release PR created by Release Automation is merged to main. It
-# tags that exact commit and builds, signs and drafts the release from the tag.
+# tests and tags that exact commit and builds, signs and drafts the release from the tag.
 on:
   push:
     branches:
@@ -54,8 +54,21 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "kind=$kind" >> "$GITHUB_OUTPUT"
 
-  check-macos-credentials:
+  test:
     needs: classify
+    if: needs.classify.outputs.kind == 'release' || needs.classify.outputs.kind == 'prerelease'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        python-version: ['3.11', '3.12', '3.13']
+    uses: ./.github/workflows/common-test.yml
+    with:
+      python-version: ${{ matrix.python-version }}
+      os: ${{ matrix.os }}
+
+  check-macos-credentials:
+    needs: [classify, test]
     if: needs.classify.outputs.kind == 'release'
     runs-on: ubuntu-latest
     environment: macos-release
@@ -78,7 +91,7 @@ jobs:
         run: release/sign_macos.sh --check-credentials
 
   check-windows-credentials:
-    needs: classify
+    needs: [classify, test]
     if: needs.classify.outputs.kind == 'release'
     runs-on: windows-latest
     environment: windows-release
@@ -104,10 +117,11 @@ jobs:
 
   tag-release:
     runs-on: ubuntu-latest
-    needs: [classify, check-macos-credentials, check-windows-credentials]
+    needs: [classify, test, check-macos-credentials, check-windows-credentials]
     # Only ZIP prereleases may proceed with the protected preflight skipped.
     if: >-
-      !cancelled() && needs.classify.outputs.version != '' &&
+      !cancelled() && !failure() && needs.classify.result == 'success' &&
+      needs.test.result == 'success' && needs.classify.outputs.version != '' &&
       ((needs.classify.outputs.kind == 'prerelease' && needs.check-macos-credentials.result == 'skipped' &&
         needs.check-windows-credentials.result == 'skipped') ||
        (needs.classify.outputs.kind == 'release' && needs.check-macos-credentials.result == 'success' &&
@@ -129,7 +143,7 @@ jobs:
         env:
           TAG: v${{ needs.classify.outputs.version }}
         run: |
-          # The merge commit already passed the pull request checks; tag it as is.
+          # Tag only the merge commit tested above.
           if remote=$(git ls-remote --exit-code --refs origin "refs/tags/$TAG"); then
             test "${remote%%[[:space:]]*}" = "$GITHUB_SHA" || {
               echo "::error::$TAG already exists on a different commit."
@@ -365,7 +379,9 @@ jobs:
 
   create-release:
     needs: [tag-release, build-windows, build-macos]
-    if: ${{ needs.tag-release.outputs.kind == 'release' }}
+    if: >-
+      needs.tag-release.outputs.kind == 'release' &&
+      needs.build-windows.result == 'success' && needs.build-macos.result == 'success'
     runs-on: ubuntu-latest
     permissions:
       contents: write
