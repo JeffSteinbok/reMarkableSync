@@ -40,12 +40,20 @@ def test_only_explicit_zip_dispatch_can_skip_signing():
         assert JOBS[job]["steps"][0]["with"]["persist-credentials"] is False
     for job in ("build-windows", "build-macos"):
         assert JOBS[job]["if"] == stable
-    assert JOBS["create-release"]["if"] == "${{ " + stable + " }}"
+    assert " ".join(JOBS["create-release"]["if"].split()) == (
+        f"{stable} && needs.build-windows.result == 'success' && needs.build-macos.result == 'success'"
+    )
 
     tag = JOBS["tag-release"]
-    assert tag["needs"] == ["classify", "check-macos-credentials", "check-windows-credentials"]
+    assert tag["needs"] == [
+        "classify",
+        "test",
+        "check-macos-credentials",
+        "check-windows-credentials",
+    ]
     assert " ".join(tag["if"].split()) == (
-        "!cancelled() && needs.classify.outputs.version != '' && "
+        "!cancelled() && !failure() && needs.classify.result == 'success' && "
+        "needs.test.result == 'success' && needs.classify.outputs.version != '' && "
         "((needs.classify.outputs.kind == 'prerelease' && needs.check-macos-credentials.result == 'skipped' && "
         "needs.check-windows-credentials.result == 'skipped') || "
         "(needs.classify.outputs.kind == 'release' && needs.check-macos-credentials.result == 'success' && "
@@ -55,6 +63,31 @@ def test_only_explicit_zip_dispatch_can_skip_signing():
     stable_release = JOBS["create-release"]
     assert set(stable_release["needs"]) == {"tag-release", "build-windows", "build-macos"}
     assert stable_release["steps"][-1]["with"]["prerelease"] is False
+
+
+def test_merged_release_and_prerelease_require_the_full_matrix_before_tagging():
+    test = JOBS["test"]
+    assert test["needs"] == "classify"
+    assert test["if"] == (
+        "needs.classify.outputs.kind == 'release' || needs.classify.outputs.kind == 'prerelease'"
+    )
+    assert test["uses"] == "./.github/workflows/common-test.yml"
+    checkout = workflow("common-test.yml")["jobs"]["test"]["steps"][0]
+    assert checkout["with"] == {"ref": "${{ github.sha }}", "persist-credentials": False}
+    assert test["with"] == {
+        "os": "${{ matrix.os }}",
+        "python-version": "${{ matrix.python-version }}",
+    }
+    assert test["strategy"]["matrix"] == {
+        "os": ["ubuntu-latest", "macos-latest", "windows-latest"],
+        "python-version": ["3.11", "3.12", "3.13"],
+    }
+    assert RELEASE["permissions"] == {"contents": "read"}
+    assert "secrets" not in test and "continue-on-error" not in test
+    assert RELEASE["concurrency"]["cancel-in-progress"] is False
+    for platform in ("macos", "windows"):
+        assert JOBS[f"check-{platform}-credentials"]["needs"] == ["classify", "test"]
+        assert JOBS[f"build-{platform}"]["needs"] == "tag-release"
 
 
 def test_only_two_profile_free_signer_invocations_receive_the_client_secret():

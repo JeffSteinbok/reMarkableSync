@@ -16,6 +16,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   changes:
     if: github.event_name == 'pull_request'
@@ -33,7 +37,7 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          # An exact version bump needs no tests. Use the base's classifier, so the
+          # Publish Release tests exact bumps on the merged SHA. Use the base's classifier, so the
           # PR cannot vouch for itself, and check both the PR diff and the merge result.
           script=.github/scripts/release_version.py
           if git cat-file -e "$BASE_SHA:$script" 2>/dev/null; then
@@ -67,8 +71,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        # On main the two include entries already match the full matrix.
+        os: ${{ fromJSON(github.event_name == 'push' && '["ubuntu-latest","macos-latest","windows-latest"]' || '["ubuntu-latest"]') }}
         python-version: ['3.11', '3.12', '3.13']
+        include:
+          - os: macos-latest
+            python-version: '3.11'
+          - os: windows-latest
+            python-version: '3.11'
     uses: ./.github/workflows/common-test.yml
     with:
       python-version: ${{ matrix.python-version }}
@@ -88,15 +98,11 @@ jobs:
         env:
           CHANGES_RESULT: ${{ needs.changes.result }}
           FULL_CI: ${{ needs.changes.outputs.full-ci }}
-          CI_PASSED: ${{ !contains(needs.*.result, 'failure') &&
-            !contains(needs.*.result, 'cancelled') && !contains(needs.*.result, 'skipped') }}
-          CI_RESULTS: ${{ join(needs.*.result, ',') }}
+          LINT: ${{ needs.lint.result }}
+          TEST: ${{ needs.test.result }}
         run: |
-          if [[ "$CHANGES_RESULT" == success && "$FULL_CI" == false ]]; then
-            exit 0
-          fi
-          if [[ "$CHANGES_RESULT" == success && "$FULL_CI" == true && "$CI_PASSED" == true ]]; then
-            exit 0
-          fi
-          echo "::error::CI gate failed (path check: $CHANGES_RESULT, full CI: $FULL_CI, job results: $CI_RESULTS)"
+          case "$CHANGES_RESULT/$FULL_CI/$LINT/$TEST" in
+            success/false/skipped/skipped|success/true/success/success) exit 0 ;;
+          esac
+          echo "::error::CI gate failed (path check: $CHANGES_RESULT, full CI: $FULL_CI, lint: $LINT, test: $TEST)"
           exit 1

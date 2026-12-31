@@ -1,7 +1,7 @@
 name: Create Release
 
 # Opens a release/<version> pull request that only bumps the version. Merging it
-# starts Publish Release, which tags that commit and builds the release.
+# starts Publish Release, which tests the merged commit before tagging and building it.
 on:
   workflow_dispatch:
     inputs:

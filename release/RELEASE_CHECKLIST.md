@@ -16,12 +16,16 @@ from `main`. Check the version in `remarkablesync/__version__.py` and select
 `patch`, `minor` or `major`. The workflow opens a `release/<version>` pull request
 (`prerelease/<version>` for a ZIP prerelease) that changes only
 `remarkablesync/__version__.py`. Approve workflows if prompted, check that the
-version is right and merge it. CI skips the tests for an exact version bump.
+version is right and merge it once all required checks pass. Exact version bumps
+defer tests and executable builds to the merged commit.
 
 Merging starts [Publish Release](https://github.com/JeffSteinbok/reMarkableSync/actions/workflows/publish-release.yml).
-It verifies that the commit is the merge of that release PR, preflights the
-signing credentials, tags the merged commit and builds from that tag. A draft
-still consumes the version. A later stable release needs a new version and tag.
+It verifies the merge of that release PR and tests the exact commit on Linux,
+macOS and Windows with Python 3.11, 3.12 and 3.13. All nine jobs must pass
+before tagging. Stable releases also require both signing credential checks.
+Both platforms must build and verify their artifacts from the tag before either
+kind of draft can be created. A draft still consumes the version. A later stable
+release needs a new version and tag.
 
 ### Stable release (default)
 
